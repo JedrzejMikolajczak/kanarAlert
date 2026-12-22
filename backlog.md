@@ -378,10 +378,10 @@ Sprzęt: telefon A (zalogowany `ania@kanaralert.test`), telefon B lub emulator (
 
 | # | Krok | Oczekiwany efekt |
 |---|---|---|
-| 1 | B, bez konta: Planuj, z „Politechnika” do „Os. Sobieskiego” | co najmniej 1 połączenie z linią, godzinami i czasem przejazdu |
-| 2 | B: trasa wymagająca przesiadki (pary wybiera T08) | połączenie z przesiadką, szczegóły i trasa na mapie |
+| 1 | B, bez konta: Planuj, z „Politechnika” do „Os. Sobieskiego” | co najmniej 1 połączenie z linią, godzinami i czasem przejazdu (w tym bezpośrednie linią 16) |
+| 2 | B: trasa wymagająca przesiadki: z „Politechnika” do „Port Lotniczy Ławica” | połączenie z przesiadką (np. 13 → 159 na „Bałtyk”), szczegóły i trasa na mapie |
 | 3 | B: „Rozpocznij podróż” | przypomnienie o bilecie |
-| 4 | B: Odjazdy z ronda Kaponiera | tablica odjazdów, część z opóźnieniem |
+| 4 | B: Odjazdy z „Rondo Kaponiera” | tablica odjazdów, część z opóźnieniem |
 | 5 | A: „Zgłoś” → „Kontrola biletów” | 2 dotknięcia, linia i przystanek podpowiedziane, przypomnienie o bilecie |
 | 6 | B: Mapa | nowa pinezka pojawia się w ≤ 10 s, bez odświeżania ręcznego |
 | 7 | B: „Potwierdzam” → aplikacja prosi o konto → rejestracja | po rejestracji głos zostaje oddany, licznik rośnie, czas wygaśnięcia się wydłuża |
@@ -641,7 +641,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T05 | Import GTFS | T03, T04 | DONE | Gemini / Claude |
 | T06 | Przystanki, odjazdy | T05 | DONE | Gemini / Claude |
 | T07 | Silnik RAPTOR | T05 | DONE | Gemini / Claude |
-| T08 | Endpoint planera | T06, T07 | TODO | |
+| T08 | Endpoint planera | T06, T07 | DONE | Gemini / Claude |
 | T09 | Konta | T04 | DONE | Gemini / Claude |
 | T10 | Zgłoszenia | T06, T09 | DONE | Gemini / Claude |
 | T11 | Głosy, wygasanie, limit | T10 | DONE | Gemini / Claude |
@@ -776,3 +776,9 @@ Zrobione: moduł `apps/api/src/rt/**` z `getDelay(tripId, stopSequence)` i tryba
 Sprawdzone: `npm ci && npm run check` → 0 (190/190, po połączeniu z T12); serwer na pełnym GTFS, Rondo Kaponiera: `off` 0/20 realtime, `simulated` 6/20, `live` z lokalnym źródłem 20/20, po odcięciu źródła po 100 s nadal 20/20, po 190 s 0/20 i HTTP 200; `DEMO_MODE=0` + `simulated` → błąd startu; prawdziwy plik ZTM z 2026-12-22 zdekodowany (500 kursów, po 1 wpisie, 126 ujemnych opóźnień przy `stop_sequence = 0`). Testy w repo pokrywają ujemne opóźnienie na pętli.
 Odstępstwa od planu: poza `rt/**` zmienione `config.ts` (zakaz `simulated` przy `DEMO_MODE=0`, domyślnie wtedy `off`; opcjonalne `GTFS_RT_URL`), `server.ts`, `apps/api/package.json` i `package-lock.json` (zależność `pbf`).
 Następny agent musi wiedzieć: T16 etykietuje: `realtime=false` → „rozkład”, `realtime=true` i `demoMode` → „demo”, inaczej „na żywo” (w `DEMO_MODE=1` z `RT_MODE=live` też wyjdzie „demo”). `GTFS_RT_URL` nie ma w `.env.example`. `live` wymaga archiwum z danego dnia: z obecnym tylko 99/500 `trip_id` z 2026-12-22 pasowało. Ograniczenia: kurs opóźniony o ponad 1 h znika z tablicy po godzinie od czasu rozkładowego, a opóźnienie dla `trip_id` dotyczy też tego samego kursu w sąsiednim dniu na liście.
+
+### 2026-12-22 · T08 · Gemini, review: Claude
+Zrobione: publiczny `POST /v1/plan` (`apps/api/src/planner/route.ts`): do 5 połączeń z kolejnych odjazdów bez duplikatów i zdominowanych, ścieżki z `shapes` (bez nich linia przez przystanki), wariant pieszy < 800 m, cache grafów per dzień i rozgrzewka przy starcie; sekcja 7 ma prawdziwe nazwy przystanków (bezpośrednia: Politechnika → Os. Sobieskiego, z przesiadką: Politechnika → Port Lotniczy Ławica).
+Sprawdzone: `npm ci && npm run check` (202/202); żywy serwer z pełnym GTFS, bez tokenu; 3 połączenia zgodne z surowym `stop_times.txt` (16.12: linia 16 kurs `1_5810119^N+` Politechnika 15:39 → Os. Sobieskiego 16:00; linia 13 `1_5809550^N+` Politechnika 15:37 → Bałtyk 15:50; linia 159 `1_5828330^+` Bałtyk 15:56 → Ławica 16:17); skryptem 6824 odcinki z obu par i 600 losowych zapytań: 0 niezgodności, 0 błędów kolejności, powtórzonych id i zdominowanych przejazdów w obrębie odpowiedzi; najdłuższa odpowiedź 37 ms; w logu brak współrzędnych.
+Odstępstwa od planu: poza `route.ts` i jego testem zmienione `apps/api/src/app.ts` (rejestracja trasy), `server.ts` (rozgrzewka przed `listen`) i sekcja 7 backlogu.
+Następny agent musi wiedzieć: T15/T23: (1) czasem proponowane wyjście jest wcześniejsze niż trzeba przy tym samym przyjeździe i liczbie przesiadek (we wcześniejszej rundzie recenzji np. Częstochowska → Os. Lecha II o 11:00 dawało 12:14→23:52, choć można wyjść o 13:59), bo `planRoutes` zwraca wczesny odjazd, a pętla ma limit 12 iteracji; nie łamie to definicji z zadania, warto poprawić osobnym zadaniem; (2) wariant pieszy nie bierze udziału w odsiewaniu zdominowanych, a `path` odcinków pieszych to prosta z dwóch punktów.

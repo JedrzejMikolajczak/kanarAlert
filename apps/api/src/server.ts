@@ -3,6 +3,7 @@ import { buildApp } from './app';
 import { createClock } from './clock';
 import { loadConfig } from './config';
 import { openDatabase, runMigrations } from './db';
+import { warmupPlanner } from './planner/route';
 import { createRtDelayService, type RtLogger } from './rt';
 
 const config = loadConfig();
@@ -57,9 +58,11 @@ process.once('SIGTERM', () => {
 
 rtService.start();
 
-app.listen({ host: '0.0.0.0', port: config.port }).catch((err: unknown) => {
-  rtService.stop();
-  app.log.error(err);
-  db.close();
-  process.exit(1);
-});
+warmupPlanner(app)
+  .then(() => app.listen({ host: '0.0.0.0', port: config.port }))
+  .catch((err: unknown) => {
+    rtService.stop();
+    app.log.error(err);
+    db.close();
+    process.exit(1);
+  });

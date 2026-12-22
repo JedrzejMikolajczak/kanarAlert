@@ -27,6 +27,7 @@ import { registerDeparturesRoutes, type GetTripStopDelay } from './gtfs/departur
 import { registerLinesRoutes } from './gtfs/lines';
 import { registerStopsRoutes } from './gtfs/stops';
 import { registerIncidentRoutes } from './incidents';
+import { registerPlannerRoutes } from './planner/route';
 
 export { AppError, parseOrThrow } from './appErrors';
 
@@ -229,6 +230,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerLinesRoutes(app);
   registerIncidentRoutes(app, { getDelay: options.getDelay });
   registerAdminRoutes(app);
+  registerPlannerRoutes(app);
 
   return app;
 }
