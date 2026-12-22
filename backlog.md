@@ -640,7 +640,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T04 | Rdzeń API | T02 | DONE | Gemini / Claude |
 | T05 | Import GTFS | T03, T04 | DONE | Gemini / Claude |
 | T06 | Przystanki, odjazdy | T05 | DONE | Gemini / Claude |
-| T07 | Silnik RAPTOR | T05 | TODO | |
+| T07 | Silnik RAPTOR | T05 | DONE | Gemini / Claude |
 | T08 | Endpoint planera | T06, T07 | TODO | |
 | T09 | Konta | T04 | DONE | Gemini / Claude |
 | T10 | Zgłoszenia | T06, T09 | TODO | |
@@ -740,3 +740,9 @@ Zrobione: endpointy `GET /v1/stops`, `POST /v1/stops/nearby`, `GET /v1/stops/:gr
 Sprawdzone: `npm ci && npm run check` → 0 (97/97); na pełnym GTFS: `sroda`, `SRODA`, `środa` → Środa Wielkopolska, `PIATKOWSKA` → Piątkowska; odjazdy z Ronda Kaponiera po 15:30 (pierwsze 8) i od 00:05 do 00:30 po północy (16 pozycji) zgodne z surowym ZIP; `getDelay: () => null` daje to samo co brak hooka (840 przypadków, 40 najgęstszych grup, 0 różnic); wszystkie zmierzone odpowiedzi < 200 ms (odjazdy maks. ok. 19 ms, pierwsze wyszukiwanie po starcie ok. 47 ms).
 Odstępstwa od planu: poza plikami zadania zmieniony `apps/api/src/app.ts` (rejestracja tras, `getDelay` w `BuildAppOptions`, `frameworkErrors` dla luki z T04).
 Następny agent musi wiedzieć: T13 wpina opóźnienia przez `buildApp({ getDelay })`; z hookiem odjazdy cofają się najwyżej o 3600 s, a okno przyszłe ma zapas `max(2×limit, limit+50)` wierszy na dzień, więc przy dużych opóźnieniach na gęstych węzłach kolejność na końcu listy może być przybliżona. `GET /v1/lines` zwraca kolory `#RRGGBB`, część linii jest biała (`#FFFFFF`), więc UI potrzebuje obramowania.
+
+### 2026-12-22 · T07 · Gemini, review: Claude
+Zrobione: silnik RAPTOR w `apps/api/src/planner/**` (wzorce FIFO, maks. 3 przesiadki, dojścia piesze, zbiór Pareto, rekonstrukcja odcinków); w rundzie 2 poprawiony wybór przystanku wsiadania.
+Sprawdzone: `npm ci && npm run check` (112/112); niezależne przeszukiwanie z tabel `gtfs_*` na pełnym archiwum (2026-12-16, -19, -21, po 700 zapytań): 0 różnic w (przesiadki, przyjazd) i 0 niespójnych odcinków, maks. 36 ms; `benchmark.ts`: 200 zapytań, p95 2 ms, maks. 14 ms; oba przykłady z rundy 1 poprawione; 1000 zapytań punkt-punkt bez zbędnych dojść i przejść; po wyłączeniu poprawki nie przechodzą 3 testy.
+Odstępstwa od planu: brak.
+Następny agent musi wiedzieć: T08: `loadPlannerGraphFromDb(db, data)` ładuje jeden dzień (z kursami D-1 po 24:00 i D+1 przed 06:00) i trwa ok. 1 s, więc graf trzeba cache'ować per data; `planRoutes` zwraca tylko zbiór Pareto dla jednego `departAtMs` i nie daje wariantu pieszego; limity 800 m i 300 m liczone są w linii prostej.
