@@ -650,7 +650,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T14 | Szkielet aplikacji | T02 | DONE | Gemini / Claude |
 | T15 | Planer (ekran) | T14 | TODO | |
 | T16 | Odjazdy (ekran) | T14 | TODO | |
-| T17 | Konto (ekran) | T14 | TODO | |
+| T17 | Konto (ekran) | T14 | DONE | Gemini / Claude |
 | T18 | Mapa i głosowanie | T14, T17 | TODO | |
 | T19 | Zgłaszanie | T17, T18 | TODO | |
 | T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
@@ -746,3 +746,9 @@ Zrobione: silnik RAPTOR w `apps/api/src/planner/**` (wzorce FIFO, maks. 3 przesi
 Sprawdzone: `npm ci && npm run check` (112/112); niezależne przeszukiwanie z tabel `gtfs_*` na pełnym archiwum (2026-12-16, -19, -21, po 700 zapytań): 0 różnic w (przesiadki, przyjazd) i 0 niespójnych odcinków, maks. 36 ms; `benchmark.ts`: 200 zapytań, p95 2 ms, maks. 14 ms; oba przykłady z rundy 1 poprawione; 1000 zapytań punkt-punkt bez zbędnych dojść i przejść; po wyłączeniu poprawki nie przechodzą 3 testy.
 Odstępstwa od planu: brak.
 Następny agent musi wiedzieć: T08: `loadPlannerGraphFromDb(db, data)` ładuje jeden dzień (z kursami D-1 po 24:00 i D+1 przed 06:00) i trwa ok. 1 s, więc graf trzeba cache'ować per data; `planRoutes` zwraca tylko zbiór Pareto dla jednego `departAtMs` i nie daje wariantu pieszego; limity 800 m i 300 m liczone są w linii prostej.
+
+### 2026-12-22 · T17 · Gemini, review: Claude
+Zrobione: konto w aplikacji (`src/features/auth/**`, `app/auth/*`, zakładka Konto): rejestracja z niezaznaczoną zgodą, logowanie, wylogowanie, token w `expo-secure-store`, robocze regulamin i polityka, informacja o danych ZTM, `401` wylogowuje z komunikatem, mechanizm „dokończ po zalogowaniu” (`useAuth().requireAuth`).
+Sprawdzone: `npm ci && npm run check` → 0 (19 plików, 116 testów); `npx expo-doctor` → 20/20; `npx expo export` → paczki iOS i Android; Expo Go na symulatorze iPhone 17e z prawdziwym API (tymczasowa baza, sonda w kodzie wywołująca `requireAuth`, `register` i `completeAuthFlow`, potem usunięta): akcja gościa po rejestracji wykonana 1 raz; po zamknięciu Expo Go i ponownym otwarciu sesja `authenticated`; po zmianie `JWT_SECRET` wylogowanie i baner o wygasłej sesji; ekrany Konto, rejestracja i regulamin obejrzane. Nie sprawdzone: wpisywanie i klikanie w formularzach, klawiatura, VoiceOver, fizyczny telefon; głos i zgłoszenie zastąpiła akcja próbna (brak T10/T11).
+Odstępstwa od planu: poza polami zadania zmienione `app/_layout.tsx`, `src/api/*` (obsługa `401`, mock auth), `packages/shared/src/texts.ts`, `app.json`, `package.json`, `package-lock.json` (`expo-secure-store`).
+Następny agent musi wiedzieć: T18/T19 używają `useAuth().requireAuth({ key, label, run, onSuccess, onError })` → `executed` (także gdy `run` rzuci błąd) | `ignored_duplicate` | `redirected`; klucze zapytań zależnych od konta zaczynaj od `incidents`/`incident` albo ustaw `meta.userScoped`. Do poprawy: (1) zgoda przy rejestracji ma błąd gramatyczny „zapoznałem(-am) się z polityka prywatności” (ma być „z polityką prywatności”, `RegisterScreenView.tsx`), poprawić najpóźniej przy przeglądzie tekstów w T20; (2) błąd akcji zalogowanego też pokazuje baner z przedrostkiem „Nie udało się dokończyć akcji po zalogowaniu:” (`pendingAction.ts`), T18/T19 powinny to rozdzielić, np. przy komunikacie o limicie; (3) otwarcie regulaminu w trakcie wysyłania rejestracji zostawia po sukcesie formularz na ekranie.

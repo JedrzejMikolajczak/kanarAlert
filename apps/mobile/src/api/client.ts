@@ -27,6 +27,8 @@ import type {
 
 export type TokenProvider = () => string | null | Promise<string | null>;
 
+export type UnauthorizedHandler = (rejectedToken: string) => void | Promise<void>;
+
 export interface ApiClient {
   getConfig(): Promise<ConfigResponse>;
   getStops(query?: Partial<StopsQuery>): Promise<StopsResponse>;

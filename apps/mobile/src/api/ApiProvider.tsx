@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { ConfigResponse } from '@kanaralert/shared';
-import type { ApiClient, TokenProvider } from './client';
+import type { ApiClient, TokenProvider, UnauthorizedHandler } from './client';
 import { appClock } from './clock';
 import { createServerConnectivityStore } from './connection';
 import { readMobileEnv } from './env';
@@ -26,6 +26,7 @@ type ApiContextValue = {
   client: ApiClient;
   isMockMode: boolean;
   setTokenProvider: (provider: TokenProvider | null) => void;
+  setUnauthorizedHandler: (handler: UnauthorizedHandler | null) => void;
   isOffline: boolean;
   config: ConfigResponse | undefined;
   isConfigLoading: boolean;
@@ -41,12 +42,14 @@ function ApiConfigCoordinator({
   client,
   isMockMode,
   setTokenProvider,
+  setUnauthorizedHandler,
   connectivityStore,
   children,
 }: PropsWithChildren<{
   client: ApiClient;
   isMockMode: boolean;
   setTokenProvider: (provider: TokenProvider | null) => void;
+  setUnauthorizedHandler: (handler: UnauthorizedHandler | null) => void;
   connectivityStore: ReturnType<typeof createServerConnectivityStore>;
 }>) {
   const [isOffline, setIsOffline] = useState(() => connectivityStore.getIsOffline());
@@ -87,6 +90,7 @@ function ApiConfigCoordinator({
       client,
       isMockMode,
       setTokenProvider,
+      setUnauthorizedHandler,
       isOffline,
       config: stickyConfig.data,
       isConfigLoading: stickyConfig.isInitialLoading,
@@ -99,6 +103,7 @@ function ApiConfigCoordinator({
       client,
       isMockMode,
       setTokenProvider,
+      setUnauthorizedHandler,
       isOffline,
       stickyConfig.data,
       stickyConfig.isInitialLoading,
@@ -117,9 +122,14 @@ export function ApiProvider({ children }: PropsWithChildren) {
   const queryClient = useMemo(() => createAppQueryClient(), []);
   const connectivityStore = useMemo(() => createServerConnectivityStore(), []);
   const tokenProviderRef = useRef<TokenProvider | null>(null);
+  const unauthorizedHandlerRef = useRef<UnauthorizedHandler | null>(null);
 
   const setTokenProvider = useCallback((provider: TokenProvider | null) => {
     tokenProviderRef.current = provider;
+  }, []);
+
+  const setUnauthorizedHandler = useCallback((handler: UnauthorizedHandler | null) => {
+    unauthorizedHandlerRef.current = handler;
   }, []);
 
   const client = useMemo<ApiClient>(() => {
@@ -132,12 +142,16 @@ export function ApiProvider({ children }: PropsWithChildren) {
     };
 
     if (env.useMocks) {
-      return createMockApiClient({ onConnectivityChange });
+      return createMockApiClient({
+        getToken: () => tokenProviderRef.current?.() ?? null,
+        onConnectivityChange,
+      });
     }
 
     return createHttpApiClient({
       baseUrl: env.apiUrl,
       getToken: () => tokenProviderRef.current?.() ?? null,
+      onUnauthorized: (rejectedToken) => unauthorizedHandlerRef.current?.(rejectedToken),
       onConnectivityChange,
     });
   }, [env.apiUrl, env.useMocks, connectivityStore]);
@@ -152,6 +166,7 @@ export function ApiProvider({ children }: PropsWithChildren) {
         client={client}
         isMockMode={env.useMocks}
         setTokenProvider={setTokenProvider}
+        setUnauthorizedHandler={setUnauthorizedHandler}
         connectivityStore={connectivityStore}
       >
         {children}
@@ -169,8 +184,8 @@ function useApiContext(): ApiContextValue {
 }
 
 export function useApi() {
-  const { client, isMockMode, setTokenProvider } = useApiContext();
-  return { client, isMockMode, setTokenProvider };
+  const { client, isMockMode, setTokenProvider, setUnauthorizedHandler } = useApiContext();
+  return { client, isMockMode, setTokenProvider, setUnauthorizedHandler };
 }
 
 export function useAppConfig() {

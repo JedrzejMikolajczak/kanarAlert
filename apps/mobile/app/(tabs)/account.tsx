@@ -1,11 +1,5 @@
-import { MOBILE_TEXTS } from '@kanaralert/shared';
-import { PlaceholderTabScreen } from '../../src/components';
+import { AccountScreenView } from '../../src/features/auth';
 
 export default function AccountTabScreen() {
-  return (
-    <PlaceholderTabScreen
-      title={MOBILE_TEXTS.tabs.account}
-      description={MOBILE_TEXTS.placeholders.accountDescription}
-    />
-  );
+  return <AccountScreenView />;
 }

@@ -20,7 +20,8 @@
         {
           "locationWhenInUsePermission": "KanarAlert używa lokalizacji wyłącznie podczas korzystania z aplikacji, aby podpowiadać najbliższe przystanki i ułatwiać planowanie podróży."
         }
-      ]
+      ],
+      "expo-secure-store"
     ]
   }
 }

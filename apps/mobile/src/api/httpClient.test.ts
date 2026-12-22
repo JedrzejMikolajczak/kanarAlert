@@ -290,4 +290,67 @@ describe('createHttpApiClient', () => {
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('przy 401 na publicznym odczycie wywołuje onUnauthorized i ponawia żądanie jako gość', async () => {
+    let currentToken: string | null = 'bad-token';
+    const onUnauthorized = vi.fn(async () => {
+      currentToken = null;
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      if (auth) {
+        return jsonResponse(
+          { error: { code: 'UNAUTHENTICATED', message: ERROR_MESSAGES.UNAUTHENTICATED } },
+          401,
+        );
+      }
+      return jsonResponse(PUBLIC_ENDPOINT_MOCKS.incidents);
+    });
+
+    const client = createHttpApiClient({
+      baseUrl: 'http://192.168.1.10:3000',
+      getToken: () => currentToken,
+      onUnauthorized,
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.getIncidents();
+    expect(result).toEqual(PUBLIC_ENDPOINT_MOCKS.incidents);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).toHaveBeenCalledWith('bad-token');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      (fetchMock.mock.calls[1]![1]?.headers as Record<string, string>).Authorization,
+    ).toBeUndefined();
+  });
+
+  it('nie wysyła tokenu i nie wywołuje onUnauthorized przy BAD_CREDENTIALS na /v1/auth/login', async () => {
+    const onUnauthorized = vi.fn();
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse(
+        { error: { code: 'BAD_CREDENTIALS', message: ERROR_MESSAGES.BAD_CREDENTIALS } },
+        401,
+      ),
+    );
+
+    const client = createHttpApiClient({
+      baseUrl: 'http://192.168.1.10:3000',
+      getToken: () => 'existing-token',
+      onUnauthorized,
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.login({ email: 'ania@kanaralert.test', password: 'wrong' }),
+    ).rejects.toMatchObject({
+      kind: 'api',
+      status: 401,
+      code: 'BAD_CREDENTIALS',
+    });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(
+      (fetchMock.mock.calls[0]![1]?.headers as Record<string, string>).Authorization,
+    ).toBeUndefined();
+  });
 });

@@ -20,11 +20,14 @@ import {
   type CreateIncidentBody,
   type Incident,
   type IncidentsQuery,
+  type LoginBody,
+  type RegisterBody,
   type StopDeparturesQuery,
   type StopsQuery,
+  type User,
   type VoteIncidentBody,
 } from '@kanaralert/shared';
-import type { ApiClient } from './client';
+import type { ApiClient, TokenProvider } from './client';
 import { addSecondsToIso } from './clock';
 import { ApiClientError, isServerUnreachableError } from './errors';
 
@@ -37,6 +40,7 @@ export type MockApiClient = ApiClient & {
 export type MockApiClientOptions = {
   delayMs?: number;
   simulatedError?: ApiClientError | null;
+  getToken?: TokenProvider;
   onConnectivityChange?: (online: boolean) => void;
 };
 
@@ -62,6 +66,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
   let persistentError: ApiClientError | null = options.simulatedError ?? null;
   let nextError: ApiClientError | null = null;
   let nextIncidentSeq = 1;
+  let nextUserSeq = 1;
+  let mockCurrentUser: User | null = null;
   let incidentsState: Incident[] = PUBLIC_ENDPOINT_MOCKS.incidents.incidents.map((item) => ({
     ...item,
   }));
@@ -96,6 +102,8 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
       persistentError = null;
       nextError = null;
       nextIncidentSeq = 1;
+      nextUserSeq = 1;
+      mockCurrentUser = null;
       incidentsState = PUBLIC_ENDPOINT_MOCKS.incidents.incidents.map((item) => ({ ...item }));
     },
 
@@ -229,15 +237,55 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
         return VoteIncidentResponseSchema.parse(updated);
       }),
 
-    register: () => runMock(() => RegisterResponseSchema.parse(PUBLIC_ENDPOINT_MOCKS.register)),
+    register: (body: RegisterBody) =>
+      runMock(() => {
+        const normalizedEmail = body.email.trim().toLowerCase();
+        const user: User = {
+          id: `user-mock-${nextUserSeq++}`,
+          email: normalizedEmail,
+          role: 'user',
+          blocked: false,
+        };
+        mockCurrentUser = user;
+        return RegisterResponseSchema.parse({
+          token: `mock-token-${user.id}`,
+          user,
+        });
+      }),
 
-    login: () => runMock(() => LoginResponseSchema.parse(PUBLIC_ENDPOINT_MOCKS.login)),
+    login: (body: LoginBody) =>
+      runMock(() => {
+        const normalizedEmail = body.email.trim().toLowerCase();
+        const user: User = {
+          id: PUBLIC_ENDPOINT_MOCKS.login.user.id,
+          email: normalizedEmail,
+          role: 'user',
+          blocked: false,
+        };
+        mockCurrentUser = user;
+        return LoginResponseSchema.parse({
+          token: PUBLIC_ENDPOINT_MOCKS.login.token,
+          user,
+        });
+      }),
 
-    getMe: () =>
-      runMock(() =>
+    getMe: async () => {
+      if (options.getToken) {
+        const token = await options.getToken();
+        if (!token) {
+          throw new ApiClientError({
+            kind: 'api',
+            status: 401,
+            code: 'UNAUTHENTICATED',
+            message: ERROR_MESSAGES.UNAUTHENTICATED,
+          });
+        }
+      }
+      return runMock(() =>
         MeResponseSchema.parse({
-          user: PUBLIC_ENDPOINT_MOCKS.login.user,
+          user: mockCurrentUser ?? PUBLIC_ENDPOINT_MOCKS.login.user,
         }),
-      ),
+      );
+    },
   };
 }

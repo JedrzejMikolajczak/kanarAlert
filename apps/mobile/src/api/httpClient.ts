@@ -26,10 +26,18 @@ import {
   type StopsQuery,
   type VoteIncidentBody,
 } from '@kanaralert/shared';
-import type { ApiClient, TokenProvider } from './client';
+import type { ApiClient, TokenProvider, UnauthorizedHandler } from './client';
 import { ApiClientError, getDefaultErrorMessageForCode } from './errors';
 
 export const DEFAULT_TIMEOUT_MS = 10_000;
+
+type AuthMode = 'none' | 'optional' | 'required';
+
+type RequestOptions = {
+  authMode: AuthMode;
+  skipAuth?: boolean;
+  isRetry?: boolean;
+};
 
 type SafeParseSchema<T> = {
   safeParse: (data: unknown) => { success: true; data: T } | { success: false; error: unknown };
@@ -38,6 +46,7 @@ type SafeParseSchema<T> = {
 export type HttpApiClientOptions = {
   baseUrl: string | null;
   getToken?: TokenProvider;
+  onUnauthorized?: UnauthorizedHandler;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   onConnectivityChange?: (online: boolean) => void;
@@ -122,6 +131,7 @@ export function createHttpApiClient(options: HttpApiClientOptions): ApiClient {
     path: string,
     schema: SafeParseSchema<T> | null,
     body?: unknown,
+    requestOptions: RequestOptions = { authMode: 'optional' },
   ): Promise<T> {
     if (!normalizedBaseUrl) {
       throw new ApiClientError({
@@ -138,9 +148,11 @@ export function createHttpApiClient(options: HttpApiClientOptions): ApiClient {
       headers['Content-Type'] = 'application/json';
     }
 
-    if (options.getToken) {
+    let sentToken: string | null = null;
+    if (requestOptions.authMode !== 'none' && !requestOptions.skipAuth && options.getToken) {
       const token = await options.getToken();
       if (token) {
+        sentToken = token;
         headers.Authorization = `Bearer ${token}`;
       }
     }
@@ -196,6 +208,16 @@ export function createHttpApiClient(options: HttpApiClientOptions): ApiClient {
         }
         options.onConnectivityChange?.(true);
         if (!response.ok) {
+          if (response.status === 401 && sentToken) {
+            await options.onUnauthorized?.(sentToken);
+            if (requestOptions.authMode === 'optional' && !requestOptions.isRetry) {
+              return request(method, path, schema, body, {
+                authMode: 'optional',
+                skipAuth: true,
+                isRetry: true,
+              });
+            }
+          }
           throw new ApiClientError({
             kind: 'http',
             status: response.status,
@@ -218,6 +240,23 @@ export function createHttpApiClient(options: HttpApiClientOptions): ApiClient {
 
     if (!response.ok) {
       const parsedError = ApiErrorResponseSchema.safeParse(json);
+      const errorCode = parsedError.success
+        ? parsedError.data.error.code
+        : isFallbackErrorBody(json)
+          ? json.error.code
+          : undefined;
+
+      if (response.status === 401 && sentToken && errorCode !== 'BAD_CREDENTIALS') {
+        await options.onUnauthorized?.(sentToken);
+        if (requestOptions.authMode === 'optional' && !requestOptions.isRetry) {
+          return request(method, path, schema, body, {
+            authMode: 'optional',
+            skipAuth: true,
+            isRetry: true,
+          });
+        }
+      }
+
       if (parsedError.success) {
         const apiError = parsedError.data.error;
         throw new ApiClientError({
@@ -306,10 +345,14 @@ export function createHttpApiClient(options: HttpApiClientOptions): ApiClient {
       request('GET', `/v1/incidents/${encodeURIComponent(id)}`, IncidentResponseSchema),
 
     createIncident: (body: CreateIncidentBody) =>
-      request('POST', '/v1/incidents', CreateIncidentResponseSchema, body),
+      request('POST', '/v1/incidents', CreateIncidentResponseSchema, body, {
+        authMode: 'required',
+      }),
 
     deleteIncident: (id: string) =>
-      request<void>('DELETE', `/v1/incidents/${encodeURIComponent(id)}`, null),
+      request<void>('DELETE', `/v1/incidents/${encodeURIComponent(id)}`, null, undefined, {
+        authMode: 'required',
+      }),
 
     voteIncident: (id: string, body: VoteIncidentBody) =>
       request(
@@ -317,13 +360,16 @@ export function createHttpApiClient(options: HttpApiClientOptions): ApiClient {
         `/v1/incidents/${encodeURIComponent(id)}/votes`,
         VoteIncidentResponseSchema,
         body,
+        { authMode: 'required' },
       ),
 
     register: (body: RegisterBody) =>
-      request('POST', '/v1/auth/register', RegisterResponseSchema, body),
+      request('POST', '/v1/auth/register', RegisterResponseSchema, body, { authMode: 'none' }),
 
-    login: (body: LoginBody) => request('POST', '/v1/auth/login', LoginResponseSchema, body),
+    login: (body: LoginBody) =>
+      request('POST', '/v1/auth/login', LoginResponseSchema, body, { authMode: 'none' }),
 
-    getMe: () => request('GET', '/v1/auth/me', MeResponseSchema),
+    getMe: () =>
+      request('GET', '/v1/auth/me', MeResponseSchema, undefined, { authMode: 'required' }),
   };
 }

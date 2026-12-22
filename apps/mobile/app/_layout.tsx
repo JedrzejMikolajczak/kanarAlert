@@ -4,22 +4,26 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiProvider } from '../src/api';
 import { OfflineBanner } from '../src/components';
+import { AuthNoticeBanner, AuthProvider } from '../src/features/auth';
 import { colors } from '../src/theme';
 
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ApiProvider>
-        <View style={styles.root}>
-          <StatusBar style="dark" />
-          <OfflineBanner />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: colors.background },
-            }}
-          />
-        </View>
+        <AuthProvider>
+          <View style={styles.root}>
+            <StatusBar style="dark" />
+            <OfflineBanner />
+            <AuthNoticeBanner />
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: colors.background },
+              }}
+            />
+          </View>
+        </AuthProvider>
       </ApiProvider>
     </SafeAreaProvider>
   );
