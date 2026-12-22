@@ -646,7 +646,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T10 | Zgłoszenia | T06, T09 | DONE | Gemini / Claude |
 | T11 | Głosy, wygasanie, limit | T10 | DONE | Gemini / Claude |
 | T12 | API moderatora | T11 | DONE | Gemini / Claude |
-| T13 | GTFS-RT | T06 | TODO | |
+| T13 | GTFS-RT | T06 | DONE | Gemini / Claude |
 | T14 | Szkielet aplikacji | T02 | DONE | Gemini / Claude |
 | T15 | Planer (ekran) | T14 | TODO | |
 | T16 | Odjazdy (ekran) | T14 | TODO | |
@@ -770,3 +770,9 @@ Zrobione: API moderatora w `apps/api/src/admin/**`: `GET /v1/admin/incidents?sta
 Sprawdzone: `npm ci && npm run check` → 0 (180/180 testów); żywy serwer z pełnym GTFS i tymczasową bazą (`curl`): 4 endpointy bez tokenu → 401, zwykłe konto → 403; usunięte zgłoszenie znika z publicznej listy; po `block` ten sam token dostaje 403 `BLOCKED` przy zgłoszeniu, głosie i wycofaniu, `me` działa, po `unblock` wycofanie → 204; własne konto → 403, nieznane id → 404; w logu brak e-maili, haseł i tokenów.
 Odstępstwa od planu: poza plikami zadania 2 linie w `apps/api/src/app.ts` (rejestracja tras).
 Następny agent musi wiedzieć: T21: endpointy `block`/`unblock`/`DELETE` przyjmują pustą treść także z `Content-Type: application/json`; `myVote` i `isMine` są liczone względem moderatora; `DELETE` jest idempotentny dla każdego istniejącego statusu; można zablokować innego moderatora.
+
+### 2026-12-22 · T13 · Gemini, review: Claude
+Zrobione: moduł `apps/api/src/rt/**` z `getDelay(tripId, stopSequence)` i trybami `off`, `simulated` (ok. 40% kursów, 0–480 s, stałe ziarno) i `live` (`trip_updates.pb` co 30 s, dane ważne 3 min od `header.timestamp`), podpięty w `server.ts`.
+Sprawdzone: `npm ci && npm run check` → 0 (190/190, po połączeniu z T12); serwer na pełnym GTFS, Rondo Kaponiera: `off` 0/20 realtime, `simulated` 6/20, `live` z lokalnym źródłem 20/20, po odcięciu źródła po 100 s nadal 20/20, po 190 s 0/20 i HTTP 200; `DEMO_MODE=0` + `simulated` → błąd startu; prawdziwy plik ZTM z 2026-12-22 zdekodowany (500 kursów, po 1 wpisie, 126 ujemnych opóźnień przy `stop_sequence = 0`). Testy w repo pokrywają ujemne opóźnienie na pętli.
+Odstępstwa od planu: poza `rt/**` zmienione `config.ts` (zakaz `simulated` przy `DEMO_MODE=0`, domyślnie wtedy `off`; opcjonalne `GTFS_RT_URL`), `server.ts`, `apps/api/package.json` i `package-lock.json` (zależność `pbf`).
+Następny agent musi wiedzieć: T16 etykietuje: `realtime=false` → „rozkład”, `realtime=true` i `demoMode` → „demo”, inaczej „na żywo” (w `DEMO_MODE=1` z `RT_MODE=live` też wyjdzie „demo”). `GTFS_RT_URL` nie ma w `.env.example`. `live` wymaga archiwum z danego dnia: z obecnym tylko 99/500 `trip_id` z 2026-12-22 pasowało. Ograniczenia: kurs opóźniony o ponad 1 h znika z tablicy po godzinie od czasu rozkładowego, a opóźnienie dla `trip_id` dotyczy też tego samego kursu w sąsiednim dniu na liście.
