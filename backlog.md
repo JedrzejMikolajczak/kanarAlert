@@ -645,7 +645,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T09 | Konta | T04 | DONE | Gemini / Claude |
 | T10 | Zgłoszenia | T06, T09 | DONE | Gemini / Claude |
 | T11 | Głosy, wygasanie, limit | T10 | DONE | Gemini / Claude |
-| T12 | API moderatora | T11 | TODO | |
+| T12 | API moderatora | T11 | DONE | Gemini / Claude |
 | T13 | GTFS-RT | T06 | TODO | |
 | T14 | Szkielet aplikacji | T02 | DONE | Gemini / Claude |
 | T15 | Planer (ekran) | T14 | TODO | |
@@ -764,3 +764,9 @@ Zrobione: reguły sekcji 5 jako czyste funkcje (`apps/api/src/incidents/rules.ts
 Sprawdzone: `npm ci && npm run check` → 0 (173/173); `npx vitest run` na `rules.test.ts` i `votes.test.ts` → 27/27 (wygaśnięcie w `expiresAt`, limit 3×TTL, 3 odrzucenia netto, zmiana głosu, 403, 429); żywy serwer z pełnym GTFS i tymczasową bazą: głos na własne → 403, zmiana confirm→reject bez podwójnego liczenia, trzeci reject netto → `rejected`, potem 409, 6. zgłoszenie → 429 z `retryAt`, w logu brak e-maili i tokenów; 403 `BLOCKED` sprawdzony tylko testem.
 Odstępstwa od planu: poza `{votes,rules}*` małe zmiany w `apps/api/src/incidents/{service,routes,index}.ts` (podpięcie limitu, rejestracja trasy, eksporty).
 Następny agent musi wiedzieć: kolejność błędów głosowania: 401 → 403 `BLOCKED` → 400 → 404 → 403 `OWN_INCIDENT` → 409 `INCIDENT_CLOSED`; `rejected` jest końcowy; powtórzenie tego samego głosu nic nie zmienia; `retryAt` jest zaokrąglane w górę do pełnej sekundy; stałe reguł eksportuje `apps/api/src/incidents`.
+
+### 2026-12-22 · T12 · Gemini, review: Claude
+Zrobione: API moderatora w `apps/api/src/admin/**`: `GET /v1/admin/incidents?status=` (status efektywny, autor), `DELETE /v1/admin/incidents/:id` (status `removed`, wiersz i głosy zostają), `POST /v1/admin/users/:id/block` i `/unblock`; własnego konta nie można zablokować.
+Sprawdzone: `npm ci && npm run check` → 0 (180/180 testów); żywy serwer z pełnym GTFS i tymczasową bazą (`curl`): 4 endpointy bez tokenu → 401, zwykłe konto → 403; usunięte zgłoszenie znika z publicznej listy; po `block` ten sam token dostaje 403 `BLOCKED` przy zgłoszeniu, głosie i wycofaniu, `me` działa, po `unblock` wycofanie → 204; własne konto → 403, nieznane id → 404; w logu brak e-maili, haseł i tokenów.
+Odstępstwa od planu: poza plikami zadania 2 linie w `apps/api/src/app.ts` (rejestracja tras).
+Następny agent musi wiedzieć: T21: endpointy `block`/`unblock`/`DELETE` przyjmują pustą treść także z `Content-Type: application/json`; `myVote` i `isMine` są liczone względem moderatora; `DELETE` jest idempotentny dla każdego istniejącego statusu; można zablokować innego moderatora.

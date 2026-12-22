@@ -17,6 +17,7 @@ import Fastify, {
   type FastifyServerOptions,
 } from 'fastify';
 import { ZodError } from 'zod';
+import { registerAdminRoutes } from './admin';
 import { AppError } from './appErrors';
 import { registerAuthRoutes } from './auth';
 import type { Clock } from './clock';
@@ -227,6 +228,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerDeparturesRoutes(app, { getDelay: options.getDelay });
   registerLinesRoutes(app);
   registerIncidentRoutes(app, { getDelay: options.getDelay });
+  registerAdminRoutes(app);
 
   return app;
 }
