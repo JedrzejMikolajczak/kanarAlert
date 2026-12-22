@@ -196,6 +196,7 @@ const STANDARD_ERROR_CODES = [
   'EMAIL_TAKEN',
   'INCIDENT_CLOSED',
   'UNDO_EXPIRED',
+  'INTERNAL',
 ] as const;
 
 export const StandardErrorBodySchema = z.object({

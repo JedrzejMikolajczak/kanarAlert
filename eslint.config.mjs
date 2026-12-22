@@ -22,5 +22,26 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'CallExpression[callee.object.name="Date"][callee.property.name="now"]',
+          message: 'Użyj zegara aplikacji (clock.now()) zamiast Date.now().',
+        },
+        {
+          selector: 'NewExpression[callee.name="Date"][arguments.length=0]',
+          message: 'Użyj zegara aplikacji (clock.now()) zamiast new Date() bez argumentów.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['apps/api/src/clock.ts', 'apps/mobile/src/api/clock.ts', 'apps/admin/src/clock.ts'],
+    rules: {
+      'no-restricted-syntax': 'off',
+    },
+  },
   prettier,
 );

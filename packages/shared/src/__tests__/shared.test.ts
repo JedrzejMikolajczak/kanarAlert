@@ -271,6 +271,13 @@ describe('contracts and privacy', () => {
       }).success,
     ).toBe(true);
 
+    expect(ERROR_HTTP_STATUS.INTERNAL).toBe(500);
+    expect(
+      ApiErrorResponseSchema.safeParse({
+        error: { code: 'INTERNAL', message: ERROR_MESSAGES.INTERNAL },
+      }).success,
+    ).toBe(true);
+
     expect(
       ApiErrorResponseSchema.safeParse({
         error: {

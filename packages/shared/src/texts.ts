@@ -10,6 +10,7 @@ export const ERROR_CODES = [
   'INCIDENT_CLOSED',
   'UNDO_EXPIRED',
   'REPORT_LIMIT',
+  'INTERNAL',
 ] as const;
 
 type ErrorCodeValue = (typeof ERROR_CODES)[number];
@@ -26,6 +27,7 @@ export const ERROR_HTTP_STATUS: Readonly<Record<ErrorCodeValue, number>> = {
   INCIDENT_CLOSED: 409,
   UNDO_EXPIRED: 409,
   REPORT_LIMIT: 429,
+  INTERNAL: 500,
 };
 
 export const ERROR_MESSAGES: Readonly<Record<ErrorCodeValue, string>> = {
@@ -40,6 +42,7 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCodeValue, string>> = {
   INCIDENT_CLOSED: 'To zgłoszenie nie jest już aktywne.',
   UNDO_EXPIRED: 'Minął czas na wycofanie tego zgłoszenia.',
   REPORT_LIMIT: 'Osiągnięto limit zgłoszeń. Spróbuj ponownie później.',
+  INTERNAL: 'Wystąpił nieoczekiwany błąd serwera.',
 };
 
 export const TICKET_REMINDER =

@@ -301,6 +301,7 @@ Zawsze `{ "error": { "code": "...", "message": "tekst po polsku dla użytkownika
 | 404 | `NOT_FOUND` |
 | 409 | `EMAIL_TAKEN`, `INCIDENT_CLOSED`, `UNDO_EXPIRED` |
 | 429 | `REPORT_LIMIT` (dodatkowo `retryAt`) |
+| 500 | `INTERNAL` |
 
 Brak połączenia to nie błąd: `200 { "journeys": [] }`.
 
@@ -636,7 +637,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T01 | Szkielet repo | – | DONE | człowiek |
 | T02 | Kontrakty i mocki | T01 | DONE | Gemini / Claude |
 | T03 | Archiwum GTFS | – | DONE | Gemini / Claude |
-| T04 | Rdzeń API | T02 | TODO | |
+| T04 | Rdzeń API | T02 | DONE | Gemini / Claude |
 | T05 | Import GTFS | T03, T04 | TODO | |
 | T06 | Przystanki, odjazdy | T05 | TODO | |
 | T07 | Silnik RAPTOR | T05 | TODO | |
@@ -709,3 +710,9 @@ Następny agent musi wiedzieć: `IncidentSchema` to `strictObject`, więc nadmia
 ### 2026-12-22 · T01 · człowiek
 Zrobione: człowiek otworzył aplikację w Expo Go na telefonie i widzi napis „KanarAlert”. To zamyka punkt T01 oznaczony „do sprawdzenia przez człowieka”.
 Następny agent musi wiedzieć: Expo Go na telefonie obsługuje SDK 58, nie zmieniaj wersji SDK. Telefon łączył się z laptopem przez hotspot.
+
+### 2026-12-22 · T04 · Gemini, review: Claude
+Zrobione: rdzeń API w `apps/api`: konfiguracja z walidacją (`.env` z katalogu głównego), zegar demo/systemowy/ręczny, SQLite z migracją `001_init.sql`, jednolite błędy, CORS dla lokalnych adresów panelu, logi bez body, tokenów i query, `GET /v1/config`, reguła lint na `Date.now()` i `new Date()`; w kontraktach nowy kod `INTERNAL` (500), dopisany też w sekcji 5.
+Sprawdzone: `npm ci && npm run check` → 0 (30/30 testów, w tym start i upływ zegara demo, `400 VALIDATION` i schemat `/v1/config`); `npm run dev:api` z tymczasową bazą → nasłuch `*:PORT`, `serverTime` płynie od `DEMO_NOW`, zły JSON → `400 VALIDATION`, logi bez query i tokenu, CORS tylko dla localhost; bez `JWT_SECRET` czytelny błąd; próbka lint → 2 błędy; daty GTFS i położenie ronda Kaponiera zgodne z archiwum.
+Odstępstwa od planu: zmiana w `packages/shared` (kod `INTERNAL`); dodatkowa opcjonalna zmienna `TERMS_VERSION`; metadane GTFS w `apps/api/src/db/gtfsMeta.ts` są na razie wpisane na stałe.
+Następny agent musi wiedzieć: `buildApp({ config, clock, db, logger?, getGtfsMeta? })`; w testach `openDatabase(':memory:')`, `runMigrations(db)`, `createManualClock`; błędy przez `new AppError(code, message?, { retryAt })`, walidacja przez `parseOrThrow` lub `Schema.parse`; T05 ma zastąpić stałe w `getGtfsMeta` odczytem z tabel `gtfs_*`; znana luka: błędnie zakodowana ścieżka (np. `/%zz`) dostaje domyślną odpowiedź Fastify `FST_ERR_BAD_URL` zamiast formatu `VALIDATION`.
