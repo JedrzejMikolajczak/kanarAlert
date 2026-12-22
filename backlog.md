@@ -633,7 +633,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 
 | ID | Zadanie | Zależy od | Status | Kto |
 |---|---|---|---|---|
-| T01 | Szkielet repo | – | DONE | Gemini / Claude |
+| T01 | Szkielet repo | – | DONE | człowiek |
 | T02 | Kontrakty i mocki | T01 | DONE | Gemini / Claude |
 | T03 | Archiwum GTFS | – | DONE | Gemini / Claude |
 | T04 | Rdzeń API | T02 | TODO | |
@@ -705,3 +705,7 @@ Zrobione: `packages/shared`: schematy Zod i typy dla sekcji 5, kategorie, teksty
 Sprawdzone: `npm ci && npm run check` → 0 (14/14 testów); tymczasowy import `Incident`, `IncidentSchema`, `mockIncidentDetail` w `api`, `mobile`, `admin` + `tsc --noEmit` → 0 w każdym; test pada po celowym zepsuciu mocka i po usunięciu mocka `login`; `npx expo export` (iOS i Android) → 0.
 Odstępstwa od planu: hasło przy rejestracji ma też górny limit 128 znaków; doprecyzowane to, czego sekcja 5 nie określa: `limit` w query (stops 10, maks. 50; departures 20, maks. 100), `radiusM` maks. 5000, `gtfs.validFrom/validTo` jako `YYYY-MM-DD`.
 Następny agent musi wiedzieć: `IncidentSchema` to `strictObject`, więc nadmiarowe pola (np. `author`) są błędem; czasy kategorii to `CATEGORIES[].ttlS` w sekundach, a `icon` to symboliczna nazwa do zmapowania w UI; mocki nie są prawdziwym rozkładem ZTM; nowy publiczny endpoint trzeba dopisać do `EXPECTED_PUBLIC_ENDPOINT_KEYS` i `MOCK_SCHEMAS` w teście.
+
+### 2026-12-22 · T01 · człowiek
+Zrobione: człowiek otworzył aplikację w Expo Go na telefonie i widzi napis „KanarAlert”. To zamyka punkt T01 oznaczony „do sprawdzenia przez człowieka”.
+Następny agent musi wiedzieć: Expo Go na telefonie obsługuje SDK 58, nie zmieniaj wersji SDK. Telefon łączył się z laptopem przez hotspot.
