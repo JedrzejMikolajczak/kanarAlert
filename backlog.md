@@ -662,7 +662,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T15 | Planer (ekran) | T14 | DONE | Gemini / Claude |
 | T16 | Odjazdy (ekran) | T14 | DONE | Gemini / Claude |
 | T17 | Konto (ekran) | T14 | DONE | Gemini / Claude |
-| T18 | Mapa i głosowanie | T14, T17 | TODO | |
+| T18 | Mapa i głosowanie | T14, T17 | BLOCKED | Gemini / Claude |
 | T19 | Zgłaszanie | T17, T18 | TODO | |
 | T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
 | T21 | Panel moderatora | T02 | TODO | |
@@ -806,3 +806,9 @@ Zrobione: ekrany „Planuj” i „Szczegóły połączenia” (podpowiedzi przy
 Sprawdzone: `npm ci && npm run check` → 0 (242/242); `expo-doctor` 20/20 i `expo export`; API z pełnym GTFS przez klienta aplikacji i `buildPlanRequest`: Politechnika → Os. Sobieskiego 5 połączeń (w tym linia 16), → Port Lotniczy 13>159 przez Bałtyk, data spoza rozkładu daje „empty”; Expo Go na symulatorze iPhone 17e (tymczasowe auto-wyszukiwanie, potem usunięte): lista, szczegóły, mapa i oś czasu się wyświetlają. Nie sprawdzone: dotykanie i pisanie (podpowiedzi, „Zamień”, wybór godziny, „Rozpocznij podróż”), VoiceOver, fizyczny telefon.
 Odstępstwa od planu: poza plikami zadania `packages/shared/src/texts.ts`, `apps/mobile/{package.json,app.json}` i `package-lock.json` (`react-native-maps`, `@react-native-community/datetimepicker`).
 Następny agent musi wiedzieć: T20 podpina przypomnienie w `features/planner/JourneyStartSection.tsx` (komentarz `// T20:`). T24: na telefonie sprawdzić podpowiedzi, „Zamień”, wybór godziny (też Android) i „Rozpocznij podróż”. Drobne do poprawy później: „Moja lokalizacja” używa pozycji odczytanej przy starcie ekranu (bez `refresh()`); po utracie serwera wyniki planera mogą się same odświeżyć (globalny `refetchInterval`), otwarte szczegóły zostają.
+
+### 2026-12-22 · T18 · Gemini, review: Claude
+Zrobione: zakładka Mapa z pinezkami (kilka zgłoszeń w jednym miejscu = pinezka z licznikiem i listą przystanku), widokiem listy, filtrami kategorii i linii, kartą szczegółów z głosami i czasem do wygaśnięcia; polling co 5 s tylko na widocznym ekranie (lista oraz karta pobierana po id).
+Sprawdzone: `npm ci && npm run check` (264/264); skrypt HTTP na tymczasowym API: gość widzi listę i szczegóły (myVote=null), głos gościa daje 401, po rejestracji „Potwierdzam” daje confirms=1, trzecie odrzucenie daje status rejected i zgłoszenie znika z listy. Polling bez przesuwania mapy i zamykania karty sprawdzony tylko przez testy i przegląd kodu. NIE sprawdzone na urządzeniach. Człowiek ma sprawdzić na telefonie A i B (Expo Go): (1) kroki 6–8 z sekcji 7, w tym pinezkę u B w ≤ 10 s i głos dokończony po rejestracji; (2) przez kilka cykli pollingu przesunięta mapa zostaje w miejscu, a otwarta karta się nie zamyka; (3) 6 zgłoszeń na jednym przystanku daje czytelną pinezkę z licznikiem i listę (iOS i, jeśli jest, Android); (4) podgląd bez konta.
+Odstępstwa od planu: poza zakresem plików zmienione `features/auth/pendingAction.ts` z testem (błąd akcji zalogowanego bez przedrostka „po zalogowaniu”) i sekcja `map` w `packages/shared/src/texts.ts`.
+Następny agent musi wiedzieć: potwierdzenie świeżego zgłoszenia nie zmienia `expiresAt` (reguła z sekcji 5: max z now + TTL/2), więc „czas się wydłuża” z kroku 7 widać dopiero po upływie ponad połowy TTL; w demo potrzebne starsze zgłoszenie z seeda (T22). Przypomnienie o bilecie (T20) wpina się przez `ticketReminderSlot` w `IncidentDetailCard`. Drobne, nienaprawione: otwarta lista przystanku przy zmianie filtra lub po logowaniu pokazuje przez chwilę „Brak aktywnych zgłoszeń na tym przystanku”.

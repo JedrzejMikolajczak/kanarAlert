@@ -74,6 +74,7 @@ export function createPendingActionStore(): PendingActionStore {
 
   async function executeAction(
     action: PendingAction,
+    isAfterAuth: boolean,
   ): Promise<{ ok: true } | { ok: false; error: unknown }> {
     runningCount += 1;
     lastError = null;
@@ -88,7 +89,9 @@ export function createPendingActionStore(): PendingActionStore {
     } catch (error) {
       runningCount -= 1;
       const message = getUserErrorMessage(error);
-      lastError = `${MOBILE_TEXTS.auth.pendingActionFailedPrefix} ${message}`;
+      lastError = isAfterAuth
+        ? `${MOBILE_TEXTS.auth.pendingActionFailedPrefix} ${message}`
+        : message;
       emit();
       action.onError?.(error);
       return { ok: false, error };
@@ -125,7 +128,7 @@ export function createPendingActionStore(): PendingActionStore {
       }
 
       try {
-        const result = await executeAction(action);
+        const result = await executeAction(action, true);
         return result.ok
           ? { executed: true, ok: true }
           : { executed: true, ok: false, error: result.error };
@@ -147,7 +150,7 @@ export function createPendingActionStore(): PendingActionStore {
       }
 
       try {
-        const result = await executeAction(action);
+        const result = await executeAction(action, false);
         return result.ok
           ? { status: 'executed', ok: true }
           : { status: 'executed', ok: false, error: result.error };

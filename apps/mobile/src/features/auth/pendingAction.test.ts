@@ -107,4 +107,32 @@ describe('createPendingActionStore', () => {
     store.clearError();
     expect(store.getSnapshot().lastError).toBeNull();
   });
+
+  it('przy błędzie akcji zalogowanego (runImmediate) nie dodaje przedrostka po zalogowaniu', async () => {
+    const store = createPendingActionStore();
+    const apiError = new ApiClientError({
+      kind: 'api',
+      status: 403,
+      code: 'BLOCKED',
+      message: 'To konto zostało zablokowane.',
+    });
+    const run = vi.fn(async () => {
+      throw apiError;
+    });
+    const onError = vi.fn();
+
+    const result = await store.runImmediate({
+      key: 'vote:inc-01',
+      label: 'Potwierdzenie zgłoszenia',
+      run,
+      onError,
+    });
+
+    expect(result).toEqual({ status: 'executed', ok: false, error: apiError });
+    expect(onError).toHaveBeenCalledWith(apiError);
+    expect(store.getSnapshot().lastError).toBe('To konto zostało zablokowane.');
+    expect(store.getSnapshot().lastError).not.toContain(
+      MOBILE_TEXTS.auth.pendingActionFailedPrefix,
+    );
+  });
 });

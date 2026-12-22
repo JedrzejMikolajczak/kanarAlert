@@ -1,11 +1,5 @@
-import { MOBILE_TEXTS } from '@kanaralert/shared';
-import { PlaceholderTabScreen } from '../../src/components';
+import { MapScreenView } from '../../src/features/incidents';
 
 export default function MapTabScreen() {
-  return (
-    <PlaceholderTabScreen
-      title={MOBILE_TEXTS.tabs.map}
-      description={MOBILE_TEXTS.placeholders.mapDescription}
-    />
-  );
+  return <MapScreenView />;
 }
