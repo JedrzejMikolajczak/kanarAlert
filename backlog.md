@@ -643,7 +643,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T07 | Silnik RAPTOR | T05 | DONE | Gemini / Claude |
 | T08 | Endpoint planera | T06, T07 | TODO | |
 | T09 | Konta | T04 | DONE | Gemini / Claude |
-| T10 | Zgłoszenia | T06, T09 | TODO | |
+| T10 | Zgłoszenia | T06, T09 | DONE | Gemini / Claude |
 | T11 | Głosy, wygasanie, limit | T10 | TODO | |
 | T12 | API moderatora | T11 | TODO | |
 | T13 | GTFS-RT | T06 | TODO | |
@@ -752,3 +752,9 @@ Zrobione: konto w aplikacji (`src/features/auth/**`, `app/auth/*`, zakładka Kon
 Sprawdzone: `npm ci && npm run check` → 0 (19 plików, 116 testów); `npx expo-doctor` → 20/20; `npx expo export` → paczki iOS i Android; Expo Go na symulatorze iPhone 17e z prawdziwym API (tymczasowa baza, sonda w kodzie wywołująca `requireAuth`, `register` i `completeAuthFlow`, potem usunięta): akcja gościa po rejestracji wykonana 1 raz; po zamknięciu Expo Go i ponownym otwarciu sesja `authenticated`; po zmianie `JWT_SECRET` wylogowanie i baner o wygasłej sesji; ekrany Konto, rejestracja i regulamin obejrzane. Nie sprawdzone: wpisywanie i klikanie w formularzach, klawiatura, VoiceOver, fizyczny telefon; głos i zgłoszenie zastąpiła akcja próbna (brak T10/T11).
 Odstępstwa od planu: poza polami zadania zmienione `app/_layout.tsx`, `src/api/*` (obsługa `401`, mock auth), `packages/shared/src/texts.ts`, `app.json`, `package.json`, `package-lock.json` (`expo-secure-store`).
 Następny agent musi wiedzieć: T18/T19 używają `useAuth().requireAuth({ key, label, run, onSuccess, onError })` → `executed` (także gdy `run` rzuci błąd) | `ignored_duplicate` | `redirected`; klucze zapytań zależnych od konta zaczynaj od `incidents`/`incident` albo ustaw `meta.userScoped`. Do poprawy: (1) zgoda przy rejestracji ma błąd gramatyczny „zapoznałem(-am) się z polityka prywatności” (ma być „z polityką prywatności”, `RegisterScreenView.tsx`), poprawić najpóźniej przy przeglądzie tekstów w T20; (2) błąd akcji zalogowanego też pokazuje baner z przedrostkiem „Nie udało się dokończyć akcji po zalogowaniu:” (`pendingAction.ts`), T18/T19 powinny to rozdzielić, np. przy komunikacie o limicie; (3) otwarcie regulaminu w trakcie wysyłania rejestracji zostawia po sukcesie formularz na ekranie.
+
+### 2026-12-22 · T10 · Gemini, review: Claude
+Zrobione: moduł `apps/api/src/incidents/**`: `POST /v1/incidents`, `GET /v1/incidents` (filtry `category`, `line`), `GET /v1/incidents/:id`, `DELETE /v1/incidents/:id` (wycofanie do 60 s włącznie) i `POST /v1/report-suggestions`.
+Sprawdzone: `npm ci && npm run check` → 0 (146/146); żywy serwer na tymczasowej bazie z pełnym GTFS: gość czyta (200), zapis i usuwanie bez tokenu → 401; odpowiedź publiczna bez autora (pola obejrzane, testy kluczy przechodzą); filtry `category` + `line` łączą się przez AND; wycofanie od razu → 204, po 61 s → 409 `UNDO_EXPIRED`; Kaponiera o 15:30 → przystanek i linia w ok. 7 ms; w logu serwera brak współrzędnych, e-maila i tokenu.
+Odstępstwa od planu: poza plikami zadania 2 linie w `apps/api/src/app.ts` (rejestracja tras z `getDelay`).
+Następny agent musi wiedzieć: T11 może objąć limit i `insertIncidentRecord` jedną transakcją; efektywny status liczy `getEffectiveIncidentStatus`, a publiczny obiekt buduje `toPublicIncident` (`service.ts`); zablokowane konto nie może też wycofać zgłoszenia (403 `BLOCKED`); nieznany przystanek lub linia → 400 `VALIDATION`.

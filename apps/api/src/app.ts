@@ -25,6 +25,7 @@ import { DEMO_LOCATION, getGtfsMeta as defaultGetGtfsMeta } from './db';
 import { registerDeparturesRoutes, type GetTripStopDelay } from './gtfs/departures';
 import { registerLinesRoutes } from './gtfs/lines';
 import { registerStopsRoutes } from './gtfs/stops';
+import { registerIncidentRoutes } from './incidents';
 
 export { AppError, parseOrThrow } from './appErrors';
 
@@ -225,6 +226,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerStopsRoutes(app);
   registerDeparturesRoutes(app, { getDelay: options.getDelay });
   registerLinesRoutes(app);
+  registerIncidentRoutes(app, { getDelay: options.getDelay });
 
   return app;
 }
