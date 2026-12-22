@@ -10,6 +10,7 @@
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@kanaralert/shared": "*",
+    "@react-native-community/datetimepicker": "9.2.1",
     "@tanstack/react-query": "^5.108.9",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
@@ -20,6 +21,7 @@
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-maps": "1.29.11",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0"
   },

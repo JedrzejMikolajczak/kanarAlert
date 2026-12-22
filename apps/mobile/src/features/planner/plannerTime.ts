@@ -1,0 +1,208 @@
+import { MOBILE_TEXTS } from '@kanaralert/shared';
+
+export const WARSAW_TIME_ZONE = 'Europe/Warsaw';
+
+export type WarsawDateTimeParts = {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+};
+
+export type ResolvedCustomDeparture = {
+  iso: string;
+  day: 'today' | 'tomorrow';
+  dayLabel: string;
+  dateLabel: string;
+  timeLabel: string;
+};
+
+const warsawPartsFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: WARSAW_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+export function getWarsawParts(ms: number): WarsawDateTimeParts {
+  const parts = warsawPartsFormatter.formatToParts(new Date(ms));
+  const map: Record<string, number> = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') {
+      map[part.type] = Number.parseInt(part.value, 10);
+    }
+  }
+  return {
+    year: map.year ?? 1970,
+    month: map.month ?? 1,
+    day: map.day ?? 1,
+    hour: (map.hour ?? 0) % 24,
+    minute: map.minute ?? 0,
+    second: map.second ?? 0,
+  };
+}
+
+export function parseIsoToMs(isoOrMs: string | number): number | null {
+  if (typeof isoOrMs === 'number') {
+    return Number.isFinite(isoOrMs) ? isoOrMs : null;
+  }
+  const parsed = Date.parse(isoOrMs);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+export function formatWarsawTimeHHMM(isoOrMs: string | number): string {
+  const ms = parseIsoToMs(isoOrMs);
+  if (ms === null) {
+    return '--:--';
+  }
+  const parts = getWarsawParts(ms);
+  return `${pad2(parts.hour)}:${pad2(parts.minute)}`;
+}
+
+export function formatWarsawDateShort(isoOrMs: string | number): string {
+  const ms = parseIsoToMs(isoOrMs);
+  if (ms === null) {
+    return '';
+  }
+  const parts = getWarsawParts(ms);
+  return `${pad2(parts.day)}.${pad2(parts.month)}`;
+}
+
+export function getWarsawDateKey(isoOrMs: string | number): string | null {
+  const ms = parseIsoToMs(isoOrMs);
+  if (ms === null) {
+    return null;
+  }
+  const parts = getWarsawParts(ms);
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`;
+}
+
+/**
+ * Zwraca różnicę w dniach kalendarzowych w strefie Europe/Warsaw między
+ * dwoma znacznikami czasu (np. 0 = ten sam dzień, 1 = następny dzień po północy).
+ */
+export function getWarsawDayDiff(startIso: string, endIso: string): number {
+  const startMs = parseIsoToMs(startIso);
+  const endMs = parseIsoToMs(endIso);
+  if (startMs === null || endMs === null) {
+    return 0;
+  }
+  const start = getWarsawParts(startMs);
+  const end = getWarsawParts(endMs);
+  const startUtcMidnight = Date.UTC(start.year, start.month - 1, start.day);
+  const endUtcMidnight = Date.UTC(end.year, end.month - 1, end.day);
+  return Math.round((endUtcMidnight - startUtcMidnight) / 86_400_000);
+}
+
+/**
+ * Oblicza przesunięcie UTC (w minutach) dla strefy Europe/Warsaw w podanym momencie UTC.
+ */
+function getWarsawOffsetMinutesAtUtcMs(utcMs: number): number {
+  const parts = getWarsawParts(utcMs);
+  const asUtcMs = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  );
+  return Math.round((asUtcMs - utcMs) / 60_000);
+}
+
+function formatOffset(offsetMinutes: number): string {
+  const sign = offsetMinutes >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMinutes);
+  const hours = Math.floor(abs / 60);
+  const minutes = abs % 60;
+  return `${sign}${pad2(hours)}:${pad2(minutes)}`;
+}
+
+/**
+ * Zamienia lokalną datę i godzinę w strefie Europe/Warsaw na ISO 8601 z offsetem (+01:00 / +02:00).
+ */
+export function buildWarsawIso(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+): string {
+  const wallAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+  // Dwuetapowe przybliżenie obsługuje poprawnie zmianę czasu (CET/CEST).
+  const firstOffsetMin = getWarsawOffsetMinutesAtUtcMs(wallAsUtcMs);
+  const refinedUtcMs = wallAsUtcMs - firstOffsetMin * 60_000;
+  const finalOffsetMin = getWarsawOffsetMinutesAtUtcMs(refinedUtcMs);
+  const offsetStr = formatOffset(finalOffsetMin);
+
+  return `${year}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:00${offsetStr}`;
+}
+
+function addCalendarDays(
+  year: number,
+  month: number,
+  day: number,
+  daysToAdd: number,
+): { year: number; month: number; day: number } {
+  const date = new Date(Date.UTC(year, month - 1, day + daysToAdd));
+  return {
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
+  };
+}
+
+/**
+ * Wyznacza dokładną datę i ISO odjazdu dla wybranej godziny HH:MM w strefie Europe/Warsaw,
+ * względem czasu aplikacji (`nowMs` z `appClock`).
+ * Jeśli wybrana godzina dzisiaj już minęła, planuje ją na jutro.
+ */
+export function resolveCustomDeparture(
+  nowMs: number,
+  hour: number,
+  minute: number,
+): ResolvedCustomDeparture {
+  const nowParts = getWarsawParts(nowMs);
+  const nowMinutes = nowParts.hour * 60 + nowParts.minute;
+  const chosenMinutes = hour * 60 + minute;
+
+  const isTomorrow = chosenMinutes < nowMinutes;
+  const targetDate = isTomorrow
+    ? addCalendarDays(nowParts.year, nowParts.month, nowParts.day, 1)
+    : { year: nowParts.year, month: nowParts.month, day: nowParts.day };
+
+  const iso = buildWarsawIso(targetDate.year, targetDate.month, targetDate.day, hour, minute);
+  const dateLabel = `${pad2(targetDate.day)}.${pad2(targetDate.month)}`;
+  const timeLabel = `${pad2(hour)}:${pad2(minute)}`;
+  const day = isTomorrow ? 'tomorrow' : 'today';
+  const dayLabel = isTomorrow
+    ? MOBILE_TEXTS.planner.departTomorrow
+    : MOBILE_TEXTS.planner.departToday;
+
+  return {
+    iso,
+    day,
+    dayLabel,
+    dateLabel,
+    timeLabel,
+  };
+}
+
+/**
+ * Tworzy obiekt Date dla natywnego DateTimePicker tak, aby wyświetlał
+ * podaną godzinę i minutę niezależnie od strefy czasowej telefonu.
+ */
+export function warsawTimeToPickerDate(nowMs: number, hour: number, minute: number): Date {
+  const nowParts = getWarsawParts(nowMs);
+  return new Date(nowParts.year, nowParts.month - 1, nowParts.day, hour, minute, 0, 0);
+}

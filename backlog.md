@@ -659,7 +659,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T12 | API moderatora | T11 | DONE | Gemini / Claude |
 | T13 | GTFS-RT | T06 | DONE | Gemini / Claude |
 | T14 | Szkielet aplikacji | T02 | DONE | Gemini / Claude |
-| T15 | Planer (ekran) | T14 | TODO | |
+| T15 | Planer (ekran) | T14 | DONE | Gemini / Claude |
 | T16 | Odjazdy (ekran) | T14 | DONE | Gemini / Claude |
 | T17 | Konto (ekran) | T14 | DONE | Gemini / Claude |
 | T18 | Mapa i głosowanie | T14, T17 | TODO | |
@@ -800,3 +800,9 @@ Zrobione: ekran „Odjazdy” (najbliższe przystanki, wyszukiwarka, tablica od�
 Sprawdzone: `npm ci && npm run check` → 0 (220/220); API z pełnym GTFS, Rondo Kaponiera: `simulated` 6/20 opóźnionych, `off` 0/20 realtime; Expo Go na symulatorze iPhone 17e z prawdziwym API (tymczasowa sonda wybierająca pierwszy z najbliższych przystanków, potem usunięta): tablica z opóźnieniami i „demo”, przy `off` sam „rozkład”, po wyłączeniu API zostają odjazdy z ostrzeżeniem, polling co 15 s staje na innej zakładce i wraca po powrocie; etykiety „jutro HH:MM” i „DD.MM HH:MM” działają w Hermes. Nie sprawdzone: dotykanie i pisanie w wyszukiwarce, VoiceOver, fizyczny telefon.
 Odstępstwa od planu: poza plikami zadania `components/{LineBadge.tsx,lineBadgeColor*.ts,index.ts}`, `features/stops/**` i `packages/shared/src/texts.ts`.
 Następny agent musi wiedzieć: T15/T19 używają `useStopSearch`, `StopSearchInput`, `StopSearchResultsList` z `features/stops` i `LineBadge` z `components` (kolory linii: `useLinesMap` z `features/departures`). Do sprawdzenia na telefonie (np. w T24): wybór przystanku z listy, wyszukanie „sroda” i VoiceOver na tablicy. Nagłówek tablicy zajmuje dużo miejsca (na iPhone 17e widać 3–4 odjazdy naraz).
+
+### 2026-12-22 · T15 · Gemini, review: Claude
+Zrobione: ekrany „Planuj” i „Szczegóły połączenia” (podpowiedzi przystanków, „Teraz” lub wybrana godzina, karty połączeń, oś czasu, mapa trasy, „Rozpocznij podróż”) na wspólnych `useStopSearch` i `LineBadge`; teksty w `packages/shared`.
+Sprawdzone: `npm ci && npm run check` → 0 (242/242); `expo-doctor` 20/20 i `expo export`; API z pełnym GTFS przez klienta aplikacji i `buildPlanRequest`: Politechnika → Os. Sobieskiego 5 połączeń (w tym linia 16), → Port Lotniczy 13>159 przez Bałtyk, data spoza rozkładu daje „empty”; Expo Go na symulatorze iPhone 17e (tymczasowe auto-wyszukiwanie, potem usunięte): lista, szczegóły, mapa i oś czasu się wyświetlają. Nie sprawdzone: dotykanie i pisanie (podpowiedzi, „Zamień”, wybór godziny, „Rozpocznij podróż”), VoiceOver, fizyczny telefon.
+Odstępstwa od planu: poza plikami zadania `packages/shared/src/texts.ts`, `apps/mobile/{package.json,app.json}` i `package-lock.json` (`react-native-maps`, `@react-native-community/datetimepicker`).
+Następny agent musi wiedzieć: T20 podpina przypomnienie w `features/planner/JourneyStartSection.tsx` (komentarz `// T20:`). T24: na telefonie sprawdzić podpowiedzi, „Zamień”, wybór godziny (też Android) i „Rozpocznij podróż”. Drobne do poprawy później: „Moja lokalizacja” używa pozycji odczytanej przy starcie ekranu (bez `refresh()`); po utracie serwera wyniki planera mogą się same odświeżyć (globalny `refetchInterval`), otwarte szczegóły zostają.
