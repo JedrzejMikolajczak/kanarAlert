@@ -69,6 +69,62 @@ export interface GtfsImportConfig {
   gtfsZip: string;
 }
 
+export interface DemoResetConfig {
+  dbPath: string;
+  demoMode: boolean;
+  demoNow: string;
+  seedPassword: string | undefined;
+  termsVersion: string;
+}
+
+const DemoResetEnvSchema = z.object({
+  DB_PATH: z.string().trim().min(1).default('./data/kanaralert.sqlite'),
+  DEMO_MODE: z.enum(['0', '1']).default('1'),
+  DEMO_NOW: IsoDateTimeSchema.default('2026-12-16T15:30:00+01:00'),
+  SEED_PASSWORD: z.string().optional(),
+  TERMS_VERSION: z.string().trim().min(1).default(DEFAULT_TERMS_VERSION),
+});
+
+export function loadDemoResetConfig(
+  env?: NodeJS.ProcessEnv,
+  options: LoadConfigOptions = {},
+): DemoResetConfig {
+  const rootDir = options.rootDir ?? REPO_ROOT;
+
+  if (env === undefined && options.loadEnvFile !== false) {
+    const envPath = path.join(rootDir, '.env');
+    if (fs.existsSync(envPath)) {
+      dotenv.config({ path: envPath, quiet: true });
+    }
+  }
+
+  const sourceEnv = env ?? process.env;
+  const parsed = DemoResetEnvSchema.safeParse({
+    DB_PATH: sourceEnv.DB_PATH === '' ? undefined : sourceEnv.DB_PATH,
+    DEMO_MODE: sourceEnv.DEMO_MODE === '' ? undefined : sourceEnv.DEMO_MODE,
+    DEMO_NOW: sourceEnv.DEMO_NOW === '' ? undefined : sourceEnv.DEMO_NOW,
+    SEED_PASSWORD: sourceEnv.SEED_PASSWORD,
+    TERMS_VERSION: sourceEnv.TERMS_VERSION === '' ? undefined : sourceEnv.TERMS_VERSION,
+  });
+
+  if (!parsed.success) {
+    const fields = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Nieprawidłowa konfiguracja resetu demo: ${fields}`);
+  }
+
+  const data = parsed.data;
+  return {
+    dbPath: resolveRepoPath(rootDir, data.DB_PATH),
+    demoMode: data.DEMO_MODE === '1',
+    demoNow: data.DEMO_NOW,
+    seedPassword:
+      data.SEED_PASSWORD && data.SEED_PASSWORD.length > 0 ? data.SEED_PASSWORD : undefined,
+    termsVersion: data.TERMS_VERSION,
+  };
+}
+
 const GtfsImportEnvSchema = z.object({
   DB_PATH: z.string().trim().min(1).default('./data/kanaralert.sqlite'),
   GTFS_ZIP: z.string().trim().min(1).default('./data/gtfs/20261215_20261223.zip'),

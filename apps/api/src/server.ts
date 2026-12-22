@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app';
 import { createClock } from './clock';
 import { loadConfig } from './config';
-import { openDatabase, runMigrations } from './db';
+import { openDatabase, hasGtfsData, resetDemoData, runMigrations } from './db';
 import { warmupPlanner } from './planner/route';
 import { createRtDelayService, type RtLogger } from './rt';
 
@@ -56,13 +56,38 @@ process.once('SIGTERM', () => {
   void shutdown();
 });
 
-rtService.start();
+async function start(): Promise<void> {
+  if (config.demoMode) {
+    if (!hasGtfsData(db)) {
+      app.log.warn(
+        'Brak zaimportowanych danych GTFS w bazie — pomijam automatyczny reset demo. Uruchom: npm run gtfs:import',
+      );
+    } else {
+      const result = await resetDemoData(db, {
+        demoMode: config.demoMode,
+        demoNow: config.demoNow,
+        seedPassword: config.seedPassword,
+        termsVersion: config.termsVersion,
+      });
+      app.log.info(
+        {
+          users: result.usersCount,
+          incidents: result.incidentsCount,
+          votes: result.votesCount,
+        },
+        'Automatyczny reset danych demo zakończony',
+      );
+    }
+  }
 
-warmupPlanner(app)
-  .then(() => app.listen({ host: '0.0.0.0', port: config.port }))
-  .catch((err: unknown) => {
-    rtService.stop();
-    app.log.error(err);
-    db.close();
-    process.exit(1);
-  });
+  rtService.start();
+  await warmupPlanner(app);
+  await app.listen({ host: '0.0.0.0', port: config.port });
+}
+
+start().catch((err: unknown) => {
+  rtService.stop();
+  app.log.error(err);
+  db.close();
+  process.exit(1);
+});

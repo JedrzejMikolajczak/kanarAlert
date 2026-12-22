@@ -666,7 +666,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T19 | Zgłaszanie | T17, T18 | TODO | |
 | T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
 | T21 | Panel moderatora | T02 | TODO | |
-| T22 | Seed i reset | T08, T12, T13 | TODO | |
+| T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
 | T23 | Smoke i obciążenie | T22 | TODO | |
 | T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25 | TODO | |
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
@@ -818,3 +818,9 @@ Zrobione: `planRoutes` po przebiegu w przód robi wsteczny przebieg RAPTOR i zwr
 Sprawdzone: `npm ci && npm run check` (267/267, po połączeniu z main z T18); 4 nowe lub rozszerzone testy padają na starych `raptor.ts` i `route.ts`; własny skrypt na pełnym GTFS (16, 19, 20 i 22.12, 2 ziarna, 1200 zapytań, 4261 połączeń): 0 połączeń z możliwym późniejszym wyjściem, 0 błędów kolejności i bufora przesiadek, pierwsza piątka zgodna z przejściem bez warunku stopu, maks. 46 ms; żywy serwer: linia 16 15:39→16:00, 13>159 15:37→16:17, Częstochowska → Os. Lecha II 22:29→23:52, odpowiedzi do 38 ms.
 Odstępstwa od planu: brak.
 Następny agent musi wiedzieć: przykład z zadania (wyjście 13:59) nie jest najpóźniejszy: dla przyjazdu 23:52 z 1 przesiadką można wyjść o 22:29, a zapytanie o 11:00 pokazuje wcześniejsze przyjazdy z 2 przesiadkami.
+
+### 2026-12-22 · T22 · Gemini, review: Claude
+Zrobione: `resetDemoData` (`apps/api/src/db/seed.ts`): 4 konta ze stałymi id i 10 zgłoszeń we wszystkich 6 kategoriach, czasy liczone od `DEMO_NOW`; `npm run demo:reset` oraz automatyczny reset przy starcie serwera w `DEMO_MODE=1`.
+Sprawdzone: `npm ci && npm run check` → 0 (277/277); pełny GTFS w tymczasowej bazie: dwa resety dają identyczne tabele (bez `password_hash`), 4 użytkowników, 10 zgłoszeń, 7 głosów; osobne zapytanie SQL potwierdza, że każda z 10 linii obsługuje swój przystanek 16.12; `DEMO_MODE=0`: CLI kończy się błędem i nic nie zmienia, restart serwera nie czyści danych; żywy serwer: potwierdzenie `demo-inc-05` wydłuża czas, trzecie odrzucenie `demo-inc-03` daje `rejected`, 6. zgłoszenie Ani daje 429, po restarcie 10 zgłoszeń i stary token działa, hasła nie ma w logu.
+Odstępstwa od planu: poza plikami zadania `config.ts` (`loadDemoResetConfig`), `db/index.ts`, `server.ts` i `package.json` (`demo:reset`).
+Następny agent musi wiedzieć: ręczny `demo:reset` przy długo działającym serwerze ładuje zgłoszenia od `DEMO_NOW`, więc po 13 min od startu najkrótsze są już wygasłe, a po 55 min wszystkie; przed próbą demo i smoke (T23, T24) zrestartuj serwer. Krok 7 robi się na `demo-inc-05` (Politechnika, żyje 28 min od startu), bo świeża pinezka z kroku 5 nie wydłuży czasu; krok 8 na `demo-inc-03` (Fredry). Od teraz serwer w demo z danymi GTFS nie wystartuje bez `SEED_PASSWORD` i przy każdym starcie kasuje konta i zgłoszenia.

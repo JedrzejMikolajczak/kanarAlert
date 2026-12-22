@@ -10,6 +10,7 @@
     "dev:mobile": "npm --workspace=@kanaralert/mobile run dev",
     "dev:admin": "npm --workspace=@kanaralert/admin run dev",
     "gtfs:import": "npm --workspace=@kanaralert/api run gtfs:import",
+    "demo:reset": "tsx scripts/demo-reset.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "format:check": "prettier --check .",
