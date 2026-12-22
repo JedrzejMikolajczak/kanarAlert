@@ -642,7 +642,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T06 | Przystanki, odjazdy | T05 | TODO | |
 | T07 | Silnik RAPTOR | T05 | TODO | |
 | T08 | Endpoint planera | T06, T07 | TODO | |
-| T09 | Konta | T04 | TODO | |
+| T09 | Konta | T04 | DONE | Gemini / Claude |
 | T10 | Zgłoszenia | T06, T09 | TODO | |
 | T11 | Głosy, wygasanie, limit | T10 | TODO | |
 | T12 | API moderatora | T11 | TODO | |
@@ -716,3 +716,9 @@ Zrobione: rdzeń API w `apps/api`: konfiguracja z walidacją (`.env` z katalogu 
 Sprawdzone: `npm ci && npm run check` → 0 (30/30 testów, w tym start i upływ zegara demo, `400 VALIDATION` i schemat `/v1/config`); `npm run dev:api` z tymczasową bazą → nasłuch `*:PORT`, `serverTime` płynie od `DEMO_NOW`, zły JSON → `400 VALIDATION`, logi bez query i tokenu, CORS tylko dla localhost; bez `JWT_SECRET` czytelny błąd; próbka lint → 2 błędy; daty GTFS i położenie ronda Kaponiera zgodne z archiwum.
 Odstępstwa od planu: zmiana w `packages/shared` (kod `INTERNAL`); dodatkowa opcjonalna zmienna `TERMS_VERSION`; metadane GTFS w `apps/api/src/db/gtfsMeta.ts` są na razie wpisane na stałe.
 Następny agent musi wiedzieć: `buildApp({ config, clock, db, logger?, getGtfsMeta? })`; w testach `openDatabase(':memory:')`, `runMigrations(db)`, `createManualClock`; błędy przez `new AppError(code, message?, { retryAt })`, walidacja przez `parseOrThrow` lub `Schema.parse`; T05 ma zastąpić stałe w `getGtfsMeta` odczytem z tabel `gtfs_*`; znana luka: błędnie zakodowana ścieżka (np. `/%zz`) dostaje domyślną odpowiedź Fastify `FST_ERR_BAD_URL` zamiast formatu `VALIDATION`.
+
+### 2026-12-22 · T09 · Gemini, review: Claude
+Zrobione: konta w `apps/api/src/auth/**`: `POST /v1/auth/register`, `POST /v1/auth/login`, `GET /v1/auth/me`, hasła `scrypt`, JWT HS256 na 7 dni (tylko `sub`, `iat`, `exp`), guardy `optionalUser`, `requireUser`, `requireActiveUser`, `requireAdmin`.
+Sprawdzone: `npm ci && npm run check` → 0 (40/40 testów); na tymczasowym serwerze (PORT=3941) `curl`: rejestracja z `acceptTerms: false` i bez tego pola → 400; złe hasło i nieznany e-mail → identyczne 401 o zbliżonym czasie (ok. 31 ms); rejestracja 201, `me` 200, duplikat o innej wielkości liter → 409; w logu serwera brak haseł, hasha i tokenu.
+Odstępstwa od planu: trasy podpięte w `apps/api/src/app.ts`; nowa zależność `jose` w `apps/api`.
+Następny agent musi wiedzieć: guardy wywołuje się w handlerze (`await requireActiveUser(request)`), nie jako `preHandler`; `requireUser` przepuszcza zablokowane konto, więc zapisy w T10/T11 muszą używać `requireActiveUser` (403 `BLOCKED`); `optionalUser` z błędnym tokenem daje 401, nie gościa; `hashPassword` jest gotowe dla seeda (T22).

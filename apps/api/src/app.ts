@@ -17,6 +17,7 @@ import Fastify, {
 } from 'fastify';
 import { ZodError } from 'zod';
 import { AppError } from './appErrors';
+import { registerAuthRoutes } from './auth';
 import type { Clock } from './clock';
 import type { AppConfig } from './config';
 import { DEMO_LOCATION, getGtfsMeta as defaultGetGtfsMeta } from './db';
@@ -193,6 +194,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       gtfs: resolveGtfsMeta(db),
     };
   });
+
+  registerAuthRoutes(app);
 
   return app;
 }
