@@ -7,6 +7,20 @@
     "scheme": "kanaralert",
     "userInterfaceStyle": "light",
     "platforms": ["ios", "android"],
-    "plugins": ["expo-router", "expo-status-bar"]
+    "ios": {
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "KanarAlert używa lokalizacji wyłącznie podczas korzystania z aplikacji, aby podpowiadać najbliższe przystanki i ułatwiać planowanie podróży."
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "KanarAlert używa lokalizacji wyłącznie podczas korzystania z aplikacji, aby podpowiadać najbliższe przystanki i ułatwiać planowanie podróży."
+        }
+      ]
+    ]
   }
 }

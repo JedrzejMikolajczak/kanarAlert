@@ -54,3 +54,50 @@ export const ZTM_ATTRIBUTION_TEMPLATE =
 export function formatZtmAttribution(dateLabel: string): string {
   return ZTM_ATTRIBUTION_TEMPLATE.replace('{data}', dateLabel);
 }
+
+export const MOBILE_TEXTS = {
+  tabs: {
+    plan: 'Planuj',
+    map: 'Mapa',
+    departures: 'Odjazdy',
+    account: 'Konto',
+  },
+  states: {
+    loading: 'Ładowanie…',
+    emptyTitle: 'Brak wyników',
+    emptyDescription: 'Nie znaleziono pasujących danych.',
+    errorTitle: 'Nie udało się pobrać danych',
+    retry: 'Spróbuj ponownie',
+    offlineBanner: 'Brak połączenia z serwerem',
+  },
+  errors: {
+    network: 'Brak połączenia z serwerem. Sprawdź sieć i spróbuj ponownie.',
+    timeout: 'Serwer odpowiada zbyt wolno. Spróbuj ponownie.',
+    schema: 'Otrzymano nieprawidłową odpowiedź z serwera.',
+    configMissingApiUrl:
+      'Brak poprawnego adresu API (EXPO_PUBLIC_API_URL). Ustaw go w apps/mobile/.env lub włącz tryb mock (EXPO_PUBLIC_USE_MOCKS=1).',
+    unknownHttp: 'Wystąpił błąd serwera. Spróbuj ponownie za chwilę.',
+  },
+  location: {
+    permissionRationale:
+      'KanarAlert używa lokalizacji wyłącznie podczas korzystania z aplikacji, aby podpowiadać najbliższe przystanki i ułatwiać planowanie podróży.',
+    statusLoading: 'Sprawdzanie lokalizacji…',
+    statusDemo: 'Tryb demo: ustalona lokalizacja',
+    statusGranted: 'Lokalizacja dostępna',
+    statusDenied:
+      'Brak zgody na lokalizację — możesz korzystać z aplikacji i wybierać przystanki ręcznie.',
+    statusUnavailable:
+      'Usługi lokalizacji (GPS) są wyłączone — możesz wybierać przystanki ręcznie.',
+    statusError: 'Nie udało się pobrać lokalizacji — możesz wybierać przystanki ręcznie.',
+    refreshAction: 'Odśwież lokalizację',
+  },
+  placeholders: {
+    modeMock: 'Tryb mock (bez backendu)',
+    modeLive: 'Połączono z API',
+    serverTimeLabel: 'Czas serwera',
+    planDescription: 'Tutaj zaplanujesz podróż A→B komunikacją miejską w Poznaniu.',
+    mapDescription: 'Tutaj zobaczysz aktualne zgłoszenia pasażerów na mapie.',
+    departuresDescription: 'Tutaj sprawdzisz najbliższe odjazdy z przystanków ZTM Poznań.',
+    accountDescription: 'Tutaj zalogujesz się, sprawdzisz regulamin i informacje o danych ZTM.',
+  },
+} as const;

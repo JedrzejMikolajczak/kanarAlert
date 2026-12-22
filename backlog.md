@@ -647,7 +647,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T11 | Głosy, wygasanie, limit | T10 | TODO | |
 | T12 | API moderatora | T11 | TODO | |
 | T13 | GTFS-RT | T06 | TODO | |
-| T14 | Szkielet aplikacji | T02 | TODO | |
+| T14 | Szkielet aplikacji | T02 | DONE | Gemini / Claude |
 | T15 | Planer (ekran) | T14 | TODO | |
 | T16 | Odjazdy (ekran) | T14 | TODO | |
 | T17 | Konto (ekran) | T14 | TODO | |
@@ -728,3 +728,9 @@ Zrobione: strumieniowy import GTFS (ZIP → tabele `gtfs_*`, migracja `002_gtfs.
 Sprawdzone: `npm ci && npm run check` → 0 (53/53); testy GTFS także przy TZ=UTC, Pacific/Kiritimati i America/Los_Angeles; dwa razy `npm run gtfs:import` na `20261215_20261223.zip` bez `JWT_SECRET` (ok. 7 s, ok. 225 MiB RSS) → identyczna suma SHA-256 wszystkich tabel `gtfs_*`; liczby wierszy zgodne z `docs/gtfs-notatki.md`, 12103 kursy w środę 2026-12-16, maks. czas 109920 s, 4 nazwy rozbite na po 2 grupy; testy BOM, cudzysłowów, `25:10:00`, dwóch odległych przystanków i rollbacku przechodzą.
 Odstępstwa od planu: nowe zależności `yauzl` (oraz dev: `yazl` i typy); dodatkowa tabela `gtfs_stop_group_lines`; poza `gtfs/import*` zmienione `config.ts` (`loadGtfsImportConfig`), `db/gtfsMeta.ts`, `db/index.ts`, `db/db.test.ts` i skrypty w `package.json`.
 Następny agent musi wiedzieć: grupy przystanków to składowe spójne (łańcuch A–B–C co ≤ 500 m daje jedną grupę); id grupy zależy od nazwy i zestawu `stop_id`; funkcje czasu i kalendarza oraz `importGtfsFromZip` są eksportowane z `gtfs/import.ts`, mini-GTFS z `gtfs/importTestHelpers.ts`; import nie sprawdza spójności referencji ani tego, czy wymagane pliki mają wiersze (puste `stops.txt` zastąpiłoby dane pustymi); import trzyma transakcję zapisu przez kilka sekund na przekazanym połączeniu, więc nie uruchamiaj go na połączeniu obsługującym żądania (T22).
+
+### 2026-12-22 · T14 · Gemini, review: Claude
+Zrobione: Szkielet aplikacji: cztery zakładki (Planuj, Mapa, Odjazdy, Konto), jasny motyw, klient API z walidacją Zod i obsługą błędów, tryb mock, przesunięcie zegara z /v1/config, hook lokalizacji (z demoLocation), komponenty stanów i pasek „Brak połączenia”.
+Sprawdzone: npm ci && npm run check → 82/82 testów, typecheck, lint i format bez błędów; expo-doctor → 20/20; symulator iPhone 17e z Expo Go: mocki bez backendu działają; przy wyłączonym serwerze jest baner, błąd i „Spróbuj ponownie”; po włączeniu serwera testowego (tylko /v1/config) aplikacja sama wraca; po odebraniu zgody na lokalizację i przy demoLocation=null zakładki Planuj, Mapa i Konto pokazują komunikat i nie są zablokowane. VoiceOver nie był uruchamiany.
+Odstępstwa od planu: dodany apps/mobile/.env.example; hook lokalizacji leży w apps/mobile/src/api/ zamiast src/hooks/; teksty UI w packages/shared/src/texts.ts.
+Następny agent musi wiedzieć: zmienne EXPO_PUBLIC_* Expo czyta tylko z apps/mobile/.env. Przy zapytaniach używaj useStickyQueryState, czasu appClock, lokalizacji useLocation(), stanów z src/components; T17 podpina token przez useApi().setTokenProvider. Do sprawdzenia na iPhonie z VoiceOver (przy okazji, np. w T24): na ekranie błędu i w banerze „Spróbuj ponownie” ma być osobnym, aktywowalnym elementem.
