@@ -639,7 +639,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T03 | Archiwum GTFS | – | DONE | Gemini / Claude |
 | T04 | Rdzeń API | T02 | DONE | Gemini / Claude |
 | T05 | Import GTFS | T03, T04 | DONE | Gemini / Claude |
-| T06 | Przystanki, odjazdy | T05 | TODO | |
+| T06 | Przystanki, odjazdy | T05 | DONE | Gemini / Claude |
 | T07 | Silnik RAPTOR | T05 | TODO | |
 | T08 | Endpoint planera | T06, T07 | TODO | |
 | T09 | Konta | T04 | DONE | Gemini / Claude |
@@ -734,3 +734,9 @@ Zrobione: Szkielet aplikacji: cztery zakładki (Planuj, Mapa, Odjazdy, Konto), j
 Sprawdzone: npm ci && npm run check → 82/82 testów, typecheck, lint i format bez błędów; expo-doctor → 20/20; symulator iPhone 17e z Expo Go: mocki bez backendu działają; przy wyłączonym serwerze jest baner, błąd i „Spróbuj ponownie”; po włączeniu serwera testowego (tylko /v1/config) aplikacja sama wraca; po odebraniu zgody na lokalizację i przy demoLocation=null zakładki Planuj, Mapa i Konto pokazują komunikat i nie są zablokowane. VoiceOver nie był uruchamiany.
 Odstępstwa od planu: dodany apps/mobile/.env.example; hook lokalizacji leży w apps/mobile/src/api/ zamiast src/hooks/; teksty UI w packages/shared/src/texts.ts.
 Następny agent musi wiedzieć: zmienne EXPO_PUBLIC_* Expo czyta tylko z apps/mobile/.env. Przy zapytaniach używaj useStickyQueryState, czasu appClock, lokalizacji useLocation(), stanów z src/components; T17 podpina token przez useApi().setTokenProvider. Do sprawdzenia na iPhonie z VoiceOver (przy okazji, np. w T24): na ekranie błędu i w banerze „Spróbuj ponownie” ma być osobnym, aktywowalnym elementem.
+
+### 2026-12-22 · T06 · Gemini, review: Claude
+Zrobione: endpointy `GET /v1/stops`, `POST /v1/stops/nearby`, `GET /v1/stops/:groupId/departures` i `GET /v1/lines`; opcjonalny hook opóźnień `getDelay` dla T13; błędnie zakodowana ścieżka zwraca teraz `400 VALIDATION`.
+Sprawdzone: `npm ci && npm run check` → 0 (97/97); na pełnym GTFS: `sroda`, `SRODA`, `środa` → Środa Wielkopolska, `PIATKOWSKA` → Piątkowska; odjazdy z Ronda Kaponiera po 15:30 (pierwsze 8) i od 00:05 do 00:30 po północy (16 pozycji) zgodne z surowym ZIP; `getDelay: () => null` daje to samo co brak hooka (840 przypadków, 40 najgęstszych grup, 0 różnic); wszystkie zmierzone odpowiedzi < 200 ms (odjazdy maks. ok. 19 ms, pierwsze wyszukiwanie po starcie ok. 47 ms).
+Odstępstwa od planu: poza plikami zadania zmieniony `apps/api/src/app.ts` (rejestracja tras, `getDelay` w `BuildAppOptions`, `frameworkErrors` dla luki z T04).
+Następny agent musi wiedzieć: T13 wpina opóźnienia przez `buildApp({ getDelay })`; z hookiem odjazdy cofają się najwyżej o 3600 s, a okno przyszłe ma zapas `max(2×limit, limit+50)` wierszy na dzień, więc przy dużych opóźnieniach na gęstych węzłach kolejność na końcu listy może być przybliżona. `GET /v1/lines` zwraca kolory `#RRGGBB`, część linii jest biała (`#FFFFFF`), więc UI potrzebuje obramowania.

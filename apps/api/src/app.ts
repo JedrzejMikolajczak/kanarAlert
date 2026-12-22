@@ -12,6 +12,7 @@ import type Database from 'better-sqlite3';
 import Fastify, {
   type FastifyError,
   type FastifyInstance,
+  type FastifyReply,
   type FastifyRequest,
   type FastifyServerOptions,
 } from 'fastify';
@@ -21,6 +22,9 @@ import { registerAuthRoutes } from './auth';
 import type { Clock } from './clock';
 import type { AppConfig } from './config';
 import { DEMO_LOCATION, getGtfsMeta as defaultGetGtfsMeta } from './db';
+import { registerDeparturesRoutes, type GetTripStopDelay } from './gtfs/departures';
+import { registerLinesRoutes } from './gtfs/lines';
+import { registerStopsRoutes } from './gtfs/stops';
 
 export { AppError, parseOrThrow } from './appErrors';
 
@@ -38,6 +42,7 @@ export interface BuildAppOptions {
   db: Database.Database;
   logger?: FastifyServerOptions['logger'];
   getGtfsMeta?: (db: Database.Database) => GtfsMeta;
+  getDelay?: GetTripStopDelay;
 }
 
 const LOCAL_ADMIN_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -117,6 +122,27 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
   const app = Fastify({
     logger: buildLoggerConfig(options.logger),
+    frameworkErrors(error, request, reply) {
+      const typedReply = reply as FastifyReply;
+      if (error.code === 'FST_ERR_BAD_URL' || error.statusCode === 400) {
+        const body: ApiErrorResponse = {
+          error: {
+            code: 'VALIDATION',
+            message: ERROR_MESSAGES.VALIDATION,
+          },
+        };
+        return typedReply.status(ERROR_HTTP_STATUS.VALIDATION).send(body);
+      }
+
+      request.log.error({ err: error }, 'Unhandled framework error');
+      const body: ApiErrorResponse = {
+        error: {
+          code: 'INTERNAL',
+          message: ERROR_MESSAGES.INTERNAL,
+        },
+      };
+      return typedReply.status(ERROR_HTTP_STATUS.INTERNAL).send(body);
+    },
   });
 
   app.decorate('config', config);
@@ -196,6 +222,9 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
 
   registerAuthRoutes(app);
+  registerStopsRoutes(app);
+  registerDeparturesRoutes(app, { getDelay: options.getDelay });
+  registerLinesRoutes(app);
 
   return app;
 }
