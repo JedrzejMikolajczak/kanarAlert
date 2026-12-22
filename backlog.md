@@ -1,0 +1,688 @@
+# KanarAlert – backlog demo dla agentów
+
+> **To jest jedyne źródło prawdy o projekcie.** Przeczytaj sekcje 0–7 w całości, zanim zaczniesz jakiekolwiek zadanie. Sekcja 8 to lista zadań, sekcja 9 to tablica statusów, sekcja 11 to dziennik, przez który agenci przekazują sobie kontekst.
+>
+> Oznaczenia pochodzenia informacji:
+> **[KARTA]** – z karty projektu zespołu (arkusz Excel), nie zmieniaj bez zgody człowieka.
+> **[DECYZJA]** – ustalone na potrzeby demo w tym pliku, człowiek może to zmienić.
+> **[SPRAWDŹ]** – informacja z zewnątrz, niepotwierdzona na realnych plikach; zweryfikuj, zanim na niej coś oprzesz.
+
+---
+
+## 0. Jak pracować z tym plikiem
+
+### Start każdej sesji
+1. Przeczytaj sekcje 0–7.
+2. Przeczytaj sekcję 9 (statusy) i ostatnie wpisy sekcji 11 (dziennik).
+3. Weź pierwsze zadanie o statusie `TODO`, którego wszystkie zależności mają status `DONE`.
+4. Zmień jego status na `WIP` i wpisz siebie w kolumnie „Kto”. Dopiero potem pisz kod.
+
+### W trakcie
+- Rób **jedno zadanie naraz**. Zmieniaj tylko pliki z pola „Pliki” zadania. Jeśli musisz ruszyć cudzy plik, zapisz to w dzienniku.
+- Kontrakty (sekcja 5) są wspólne dla backendu, aplikacji i panelu. Zmiana kontraktu = zmiana w `packages/shared` + w sekcji 5 + wpis w dzienniku, wszystko w tym samym commicie.
+- Nie dodawaj funkcji spoza zadania. Pomysły wpisuj do sekcji 10.
+- Brakuje informacji? Najpierw szukaj w tym pliku. Jeśli jej nie ma i decyzję łatwo odwrócić, wybierz prostszy wariant i zapisz go w dzienniku. Jeśli trudno ją odwrócić albo zmienia zakres, ustaw `BLOCKED` i zadaj człowiekowi pytanie.
+
+### Koniec zadania
+Status `DONE` wolno ustawić tylko wtedy, gdy:
+- [ ] każdy punkt „Gotowe, gdy” został **faktycznie sprawdzony** (uruchomiony, nie „powinno działać”),
+- [ ] `npm run check` przechodzi (typecheck + lint + testy),
+- [ ] w dzienniku jest wpis: co powstało, co odbiega od planu, co musi wiedzieć następny agent.
+
+Jeśli coś nie działa, napisz to wprost i zostaw `WIP` albo `BLOCKED`. Nie usuwaj ani nie wyłączaj testów, żeby przeszły.
+
+### Commity
+Jeden commit na zadanie: `T07: silnik RAPTOR`. Przy pracy równoległej: osobna gałąź `t07-raptor` na zadanie, a w tym pliku edytuj tylko swój wiersz w sekcji 9 i dopisuj na końcu sekcji 11.
+
+---
+
+## 1. Cel
+
+### Produkt [KARTA]
+KanarAlert to aplikacja mobilna dla pasażerów komunikacji miejskiej w Poznaniu. Łączy dwie rzeczy:
+1. **planer podróży** A→B na rozkładach ZTM Poznań (GTFS),
+2. **zgłoszenia od pasażerów w czasie rzeczywistym** (kontrole biletów, awarie, opóźnienia, objazdy) na wzór Yanosika dla kierowców.
+
+**Problem:** planery takie jak Jakdojade opierają się na danych przewoźnika. Informacje o awariach, objazdach, tłoku i kontrolach krążą chaotycznie po grupach na Facebooku i Telegramie, bez mapy, filtrowania po liniach i weryfikacji.
+
+**Odbiorcy:** studenci i osoby codziennie dojeżdżające, turyści, seniorzy i osoby z niepełnosprawnościami.
+
+### Cel demo [DECYZJA]
+Działające demo, które w ok. 5 minut pokazuje na telefonie całą pętlę:
+
+> znajduję połączenie → zgłaszam incydent dwoma dotknięciami → druga osoba widzi go na mapie i potwierdza → moderator usuwa fałszywe zgłoszenie
+
+**Demo jest gotowe, gdy scenariusz z sekcji 7 przechodzi dwa razy z rzędu, bez restartu i bez ręcznych poprawek w bazie.** Każda decyzja ma służyć temu scenariuszowi. Demo to nie wydanie do sklepów i nie pilotaż.
+
+### Kontekst harmonogramu [KARTA]
+Scrum, sprinty dwutygodniowe. Projekt trwa od 2.11.2026 do 2.04.2027.
+
+| Kamień | Termin | Zakres |
+|---|---|---|
+| M4 | 27.12.2026 | makiety, architektura, regulamin (w trakcie, **mogą jeszcze nie istnieć**) |
+| M5 | 24.01.2027 | planer A→B na GTFS |
+| M6 | 21.02.2027 | zgłoszenia, mapa, konta |
+| M7 | 7.03.2027 | MVP kompletne |
+| M8 | 21.03.2027 | testy, zamknięta beta |
+| M9 | 2.04.2027 | sklepy, start pilotażu |
+
+Zespół: Jędrzej Mikołajczak (PM, backend), Franciszek Dolata (mobile), Juliusz Konczalski (algorytmy), Zofia Włodarska (UX/UI), Mikołaj Glaza (QA), Wiktor Romanowski (bezpieczeństwo). Gdy pojawią się makiety Zofii, mają pierwszeństwo przed sekcją 6.
+
+---
+
+## 2. Zakres demo
+
+### Mapowanie user stories [KARTA] na demo
+Numery US są takie jak w arkuszu „Product backlog”.
+
+| US | Treść (skrót) | MoSCoW | MVP | W demo | Zadania |
+|---|---|---|---|---|---|
+| 17 | Wyszukanie połączenia A→B | Must | Tak | **Tak** | T03, T05–T08, T15 |
+| 6 | Zgłoszenie w maks. 2 kliknięciach | Must | Tak | **Tak** | T10, T19 |
+| 7 | Zgłoszenia na mapie z filtrami | Must | Tak | **Tak** | T10, T18 |
+| 9 | Potwierdzanie/odrzucanie, wygasanie | Must | Tak | **Tak** | T11, T18 |
+| 14 | Panel moderatora | Must | Tak | **Tak** | T12, T21 |
+| 15 | Konto (e-mail / Google / Apple) | Must | Tak | **Częściowo:** tylko e-mail + hasło | T09, T17 |
+| 16 | Wyszukiwarka i podgląd bez logowania | Should | Tak | **Tak** | T08, T14, T15, T18 |
+| 13 | Przypomnienie o zakupie biletu | Should | Tak | **Tak** | T20 |
+| 10 | Reputacja i limity | Should | Częściowo | **Częściowo:** tylko limit zgłoszeń | T11 |
+| 18 | Odjazdy na żywo | Should | Częściowo | **Częściowo:** rozkład + opóźnienia, jeśli są dane | T06, T13, T16 |
+| 2, 3, 4 | Makiety, architektura, regulamin | Must | – | Zastępstwo: sekcje 4 i 6, robocze teksty | T14, T17 |
+| 19 | Testy, w tym obciążeniowe | Must | – | **Częściowo:** test dymny i lekki test obciążenia | T23 |
+| 11 | Trasa omijająca incydent | Should | Nie | Nie (opcjonalnie samo ostrzeżenie: B1) | – |
+| 5 | Ulubione | Could | Nie | Nie | – |
+| 8 | Powiadomienia push | Should | Nie | Nie | – |
+| 12, 23 | Zakup biletu | Could / Won't | Nie | Nie | – |
+| 22 | Statystyki dla miasta | Won't | Nie | Nie | – |
+| 1 | Specyfikacja, analiza konkurencji | Must | – | Zrobione przez zespół | – |
+| 20, 21 | Sklepy, pilotaż | Must / Should | – | Nie, to Etap III | – |
+
+### Nie buduj
+- zakupu ani sprzedaży biletów, płatności, żadnej integracji z PEKA,
+- powiadomień push, ulubionych, reputacji użytkowników, tras alternatywnych,
+- logowania Google/Apple, resetu hasła, weryfikacji e-maila,
+- wersji webowej dla pasażera (panel moderatora jest webowy, bo to narzędzie wewnętrzne),
+- pociągów, rowerów, hulajnóg, innych miast,
+- komentarzy, zdjęć i opisów tekstowych w zgłoszeniach,
+- Dockera, Kubernetesa, Redisa, kolejek, mikroserwisów, CI/CD, wdrożenia do chmury.
+
+### Rozbieżności w dokumentach zespołu i co z nimi robimy
+- Karta projektu wymienia w zakresie zakup biletów, push, reputację i trasy alternatywne, a arkusz „MVP” je wyklucza lub ogranicza. **Dla demo wiąże arkusz „MVP”.**
+- US 15 wymaga logowania Google/Apple. Demo go nie spełnia w całości, świadomie.
+
+---
+
+## 3. Zasady nienaruszalne
+
+### Prawo i wizerunek (ryzyko nr 1 w analizie zespołu)
+Funkcja zgłaszania kontroli może zostać odczytana jako zachęta do jazdy bez biletu. Dlatego:
+1. Przy każdym zgłoszeniu i podglądzie kontroli pokazujemy przypomnienie o bilecie (T20).
+2. Teksty są neutralne: „Kontrola biletów – linia 5, Rondo Kaponiera”. Zakazane są sformułowania typu „uciekaj”, „omiń kontrolę”, „bezpiecznie bez biletu” oraz wyśmiewanie kontrolerów.
+3. Żadnych opisów, zdjęć ani cech osób kontrolujących. Dlatego zgłoszenie nie ma pola tekstowego.
+4. Nie proponujemy trasy omijającej kontrolę, także w wersjach przyszłych: US 11 dotyczy tylko awarii i objazdów.
+
+### Prywatność (RODO)
+1. Lokalizację użytkownika wysyłamy tylko w treści `POST`, nigdy w URL. Nie zapisujemy jej w bazie ani w logach. Zgłoszenie przechowuje położenie **przystanku**, nie osoby.
+2. Publiczne API nigdy nie zwraca autora zgłoszenia ani jego e-maila.
+3. Hasła: `scrypt` z `node:crypto` i losowa sól. Token w aplikacji: `expo-secure-store`.
+4. Sekrety tylko w `.env` (w `.gitignore`), a w repo jest `.env.example`.
+
+### Zasady korzystania z danych ZTM [SPRAWDŹ w PDF]
+Dokument: <https://www.ztm.poznan.pl/assets/pliki/Zasady-korzystania-ZTM-Poznan.pdf>
+1. W aplikacji widoczne są: źródło danych, data ich aktualizacji i informacja o przetworzeniu. Tekst: `Dane: ZTM Poznań, aktualizacja {data}. Dane zostały przetworzone.`
+2. Nie używamy logo ZTM ani Miasta Poznania. Aplikacja nie może wyglądać na oficjalną.
+3. Zakazane jest oprogramowanie, które komunikuje się z kontem PEKA lub prosi o login i hasło PEKA.
+4. Dokument zawiera też zapis ograniczający własne mechanizmy uwierzytelniania użytkowników końcowych. Jego zakres (samo PEKA czy każde konto) **musi ocenić człowiek przed pilotażem**. Demo robi zwykłe konta KanarAlert.
+
+---
+
+## 4. Architektura [DECYZJA]
+
+```
+┌─────────────────┐        ┌──────────────────────────────────┐
+│ apps/mobile     │  HTTP  │ apps/api (Fastify, jeden proces) │
+│ Expo / RN       ├───────►│  ├ planner  RAPTOR w pamięci     │
+└─────────────────┘        │  ├ incidents, votes, auth, admin │
+┌─────────────────┐        │  ├ gtfs     import, odjazdy      │
+│ apps/admin      ├───────►│  └ rt       GTFS-RT lub symulacja│
+│ Vite + React    │        └───────────────┬──────────────────┘
+└─────────────────┘                  SQLite (1 plik)
+        packages/shared: schematy Zod, typy, stałe, dane mock
+```
+
+| Obszar | Wybór | Dlaczego |
+|---|---|---|
+| Język | TypeScript `strict` wszędzie | jeden język, wspólne typy |
+| Repo | npm workspaces | bez dodatkowych narzędzi |
+| Aplikacja | Expo (stabilne SDK), `expo-router`, TanStack Query | działa w Expo Go, bez kompilacji natywnej |
+| Mapa | `react-native-maps` | jest dostępna w Expo Go |
+| Backend | Node LTS, Fastify, Zod | prosty i szybki |
+| Baza | SQLite, `better-sqlite3`, migracje w plikach SQL | zero instalacji na laptopie |
+| Odświeżanie | polling co 5 s | React Native nie ma wbudowanego SSE, a WebSocket niepotrzebnie komplikuje demo |
+| Panel | Vite + React | jedna strona |
+| Testy | Vitest | |
+
+**Wersja Expo:** w dniu tworzenia pliku stabilne jest SDK 58, a 59 to beta. Nie używaj bety. Przed T01 sprawdź na telefonie do demo, jaką wersję SDK obsługuje zainstalowane Expo Go, i użyj tej samej. Pakiety natywne instaluj wyłącznie przez `npx expo install`.
+
+### Struktura repo
+```
+backlog.md  CLAUDE.md  AGENTS.md  README.md  .env.example  package.json
+apps/api/src/{server.ts,config.ts,clock.ts,db/,gtfs/,planner/,rt/,auth/,incidents/,admin/}
+apps/api/migrations/*.sql
+apps/mobile/{app/,src/{api,components,features,theme}/}
+apps/admin/src/
+packages/shared/src/{contracts.ts,categories.ts,texts.ts,geo.ts,mocks/}
+data/gtfs/            archiwum ZIP demo (w repo)
+data/*.sqlite         generowane, w .gitignore
+scripts/              demo-reset, smoke, load
+```
+
+### Polecenia (nazwy obowiązujące)
+| Polecenie | Działanie |
+|---|---|
+| `npm run dev:api` / `dev:mobile` / `dev:admin` | uruchamia część |
+| `npm run gtfs:import` | ZIP → SQLite |
+| `npm run demo:reset` | czyści dane użytkowników i ładuje seed |
+| `npm run check` | typecheck + lint + testy, wszystkie pakiety |
+| `npm run smoke` | test całej pętli po HTTP |
+
+### Zmienne środowiskowe
+```
+PORT=3000
+DB_PATH=./data/kanaralert.sqlite
+JWT_SECRET=            # wygeneruj losowo
+DEMO_MODE=1
+DEMO_NOW=2026-12-16T15:30:00+01:00
+GTFS_ZIP=./data/gtfs/20261215_20261223.zip
+RT_MODE=simulated      # simulated | live | off
+SEED_PASSWORD=         # hasło kont z seeda
+EXPO_PUBLIC_API_URL=http://<IP-laptopa>:3000
+EXPO_PUBLIC_USE_MOCKS=0
+```
+
+### Zegar demo – najważniejsza pułapka projektu
+Archiwa GTFS ZTM są ważne tylko kilka dni (przykłady z 22.12.2026: `20261215_20261223.zip`, `20261221_20261222.zip`, `20261223_20261224.zip`). Aplikacja oparta na prawdziwej dacie przestałaby działać po kilku dniach. Dlatego:
+- w repo jest **jedno zamrożone archiwum**, a serwer w `DEMO_MODE=1` startuje z czasem `DEMO_NOW` (środa, popołudniowy szczyt) i odlicza dalej normalnie,
+- cała logika biznesowa bierze czas z `clock.now()`. **`Date.now()` i `new Date()` bez argumentu są zabronione** poza `clock.ts` (reguła lint). Wyjątek: ważność JWT,
+- aplikacja i panel pobierają `serverTime` z `/v1/config`, liczą przesunięcie i używają go do „za 3 min”, „wygasa za…”,
+- po restarcie serwera zegar wraca do `DEMO_NOW`, więc stare zgłoszenia miałyby daty z przyszłości. Dlatego start w trybie demo zawsze wykonuje `demo:reset`,
+- przy `DEMO_MODE=0` zegar jest systemowy i potrzebne jest archiwum obejmujące dzisiejszą datę.
+
+---
+
+## 5. Kontrakty
+
+Implementacja: `packages/shared/src/contracts.ts` (Zod, typy przez `z.infer`). Przedrostek API: `/v1`. JSON w `camelCase`, czasy w ISO 8601 z przesunięciem, odległości w metrach, czasy trwania w sekundach.
+
+### Kategorie zgłoszeń [KARTA]; czasy i kolory [DECYZJA]
+| `id` | Etykieta | Wygasa po | Kolor |
+|---|---|---|---|
+| `ticket_control` | Kontrola biletów | 20 min | `#7C3AED` |
+| `breakdown` | Awaria / wypadek | 60 min | `#DC2626` |
+| `delay_detour` | Opóźnienie / objazd | 45 min | `#EA580C` |
+| `crowding` | Tłok | 15 min | `#CA8A04` |
+| `vehicle_fault` | Usterka w pojeździe | 60 min | `#475569` |
+| `danger` | Niebezpieczna sytuacja | 30 min | `#BE123C` |
+
+Kategoria zawsze ma też ikonę i etykietę, bo sam kolor nie wystarcza osobom z zaburzeniami widzenia barw.
+
+### Reguły zgłoszeń [DECYZJA]
+- **Status:** `active` → `expired` | `rejected` | `removed` (moderator) | `withdrawn` (autor).
+- **Wygasanie:** liczone przy odczycie (`status = 'active' AND expires_at > now`). Bez crona.
+- **Potwierdzenie:** `expiresAt = max(expiresAt, now + TTL/2)`, ale nie później niż `createdAt + 3×TTL`.
+- **Odrzucenie:** gdy `rejects − confirms ≥ 3`, status zmienia się na `rejected`.
+- **Głos:** jeden na użytkownika, można go zmienić. Autor nie głosuje na swoje zgłoszenie.
+- **Cofnięcie:** autor może wycofać zgłoszenie do 60 s od utworzenia.
+- **Limit:** 5 zgłoszeń na konto w ciągu 60 min (wycofane też się liczą).
+- **Zablokowane konto:** może czytać, ale nie może zgłaszać ani głosować.
+
+### Typy główne
+```ts
+type LatLon = { lat: number; lon: number }
+
+// Grupa słupków o tej samej nazwie, np. wszystkie perony „Rondo Kaponiera”
+type StopGroup = LatLon & { id: string; name: string; lines: string[] }
+
+type PlaceInput =
+  | { type: 'stop'; stopGroupId: string }
+  | ({ type: 'point'; label: string } & LatLon)
+
+type Leg =
+  | { kind: 'walk'; from: string; to: string; departAt: string; arriveAt: string;
+      distanceM: number; path: LatLon[] }
+  | { kind: 'ride'; line: string; mode: 'tram' | 'bus'; headsign: string; color: string;
+      from: string; to: string; departAt: string; arriveAt: string;
+      stops: { name: string; at: string }[]; path: LatLon[] }
+
+type Journey = { id: string; departAt: string; arriveAt: string;
+                 durationS: number; transfers: number; walkM: number; legs: Leg[] }
+
+type Departure = { line: string; mode: 'tram' | 'bus'; headsign: string;
+                   scheduledAt: string; expectedAt: string;
+                   delayS: number | null; realtime: boolean }   // null = brak danych na żywo
+
+type Incident = LatLon & { id: string; category: CategoryId; line: string | null;
+  stopGroupId: string; stopName: string; createdAt: string; expiresAt: string;
+  status: IncidentStatus; confirms: number; rejects: number;
+  myVote: 'confirm' | 'reject' | null; isMine: boolean }
+```
+
+### Endpointy
+| Metoda i ścieżka | Dostęp | Wejście → wyjście |
+|---|---|---|
+| `GET /v1/config` | publiczny | → `{ serverTime, demoMode, demoLocation: LatLon \| null, termsVersion, gtfs: { validFrom, validTo, updatedAt, attribution } }` |
+| `GET /v1/stops?q=&limit=10` | publiczny | → `{ stops: StopGroup[] }`; bez polskich znaków też działa („sroda” → „Środa”) |
+| `POST /v1/stops/nearby` | publiczny | `{ lat, lon, radiusM? }` → `{ stops: (StopGroup & { distanceM })[] }` |
+| `GET /v1/stops/:groupId/departures?limit=20` | publiczny | → `{ stop: StopGroup, departures: Departure[] }` |
+| `GET /v1/lines` | publiczny | → `{ lines: { line, mode, color }[] }` |
+| `POST /v1/plan` | publiczny | `{ from: PlaceInput, to: PlaceInput, departAt? }` → `{ journeys: Journey[] }` (0–5) |
+| `POST /v1/report-suggestions` | publiczny | `{ lat, lon }` → `{ stop: StopGroup \| null, lines: { line, headsign }[], suggestedLine: string \| null }` |
+| `GET /v1/incidents?category=&line=` | publiczny, token opcjonalny | → `{ incidents: Incident[] }`, tylko aktywne; `category` może się powtarzać |
+| `GET /v1/incidents/:id` | publiczny, token opcjonalny | → `Incident` |
+| `POST /v1/incidents` | konto | `{ category, stopGroupId, line: string \| null }` → `201 Incident` |
+| `DELETE /v1/incidents/:id` | autor, do 60 s | → `204` |
+| `POST /v1/incidents/:id/votes` | konto | `{ value: 'confirm' \| 'reject' }` → `Incident` |
+| `POST /v1/auth/register` | publiczny | `{ email, password, acceptTerms: true, termsVersion }` → `201 { token, user }` |
+| `POST /v1/auth/login` | publiczny | `{ email, password }` → `{ token, user }` |
+| `GET /v1/auth/me` | konto | → `{ user: { id, email, role, blocked } }` |
+| `GET /v1/admin/incidents?status=` | admin | → `{ incidents: (Incident & { author: { id, email, blocked } })[] }` |
+| `DELETE /v1/admin/incidents/:id` | admin | → `204`, status `removed` |
+| `POST /v1/admin/users/:id/block` i `/unblock` | admin | → `{ user }` |
+
+### Błędy
+Zawsze `{ "error": { "code": "...", "message": "tekst po polsku dla użytkownika" } }`.
+
+| HTTP | `code` |
+|---|---|
+| 400 | `VALIDATION` |
+| 401 | `UNAUTHENTICATED`, `BAD_CREDENTIALS` |
+| 403 | `FORBIDDEN`, `BLOCKED`, `OWN_INCIDENT` |
+| 404 | `NOT_FOUND` |
+| 409 | `EMAIL_TAKEN`, `INCIDENT_CLOSED`, `UNDO_EXPIRED` |
+| 429 | `REPORT_LIMIT` (dodatkowo `retryAt`) |
+
+Brak połączenia to nie błąd: `200 { "journeys": [] }`.
+
+### Baza (tabele aplikacji)
+```sql
+CREATE TABLE users (
+  id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user',
+  blocked INTEGER NOT NULL DEFAULT 0,
+  terms_version TEXT NOT NULL, terms_accepted_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL);
+
+CREATE TABLE incidents (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+  category TEXT NOT NULL, line TEXT,
+  stop_group_id TEXT NOT NULL, stop_name TEXT NOT NULL,   -- kopia, bo id z GTFS mogą się zmienić
+  lat REAL NOT NULL, lon REAL NOT NULL,                   -- położenie przystanku
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX incidents_active ON incidents(status, expires_at);
+CREATE INDEX incidents_user ON incidents(user_id, created_at);
+
+CREATE TABLE votes (
+  incident_id TEXT NOT NULL REFERENCES incidents(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  value TEXT NOT NULL CHECK (value IN ('confirm','reject')),
+  created_at INTEGER NOT NULL, PRIMARY KEY (incident_id, user_id));
+```
+Czasy w bazie: epoch w milisekundach. Tabele GTFS mają przedrostek `gtfs_` i są w całości odtwarzane przy imporcie.
+
+### Dane GTFS ZTM Poznań – co wiemy
+**Źródła**
+- Lista archiwów: <https://www.ztm.poznan.pl/otwarte-dane/gtfsfiles/>
+- Konkretny plik: `https://www.ztm.poznan.pl/pl/dla-deweloperow/getGTFSFile/?file=20261215_20261223.zip`
+- Na żywo: `https://www.ztm.poznan.pl/pl/dla-deweloperow/getGtfsRtFile?file=trip_updates.pb` (są też `vehicle_positions.pb` i `feeds.pb`)
+
+**Pułapki**
+1. `getGTFSFile` bez parametru zwraca **najnowsze** archiwum, które może obowiązywać dopiero od jutra [SPRAWDŹ]. Zawsze wybieraj plik po zakresie dat i potwierdź go w `calendar.txt` / `feed_info.txt`.
+2. `trip_id` z danych na żywo pasują tylko do archiwum obowiązującego danego dnia. **W trybie demo prawdziwe dane na żywo są bezużyteczne**, stąd `RT_MODE=simulated`.
+3. `trip_updates.pb` podaje dla kursu jeden wpis z `stop_sequence` i `arrival.delay`, bez `stop_id` [SPRAWDŹ]. Opóźnienie przenosi się na dalsze przystanki.
+4. Pojazd czekający na pętli ma `stop_sequence = 0` i duże **ujemne** opóźnienie [SPRAWDŹ]. Traktuj je jako 0, inaczej odjazdy zbiją się wokół „teraz”.
+5. Godziny w GTFS przekraczają 24:00 (np. `25:10:00`). Licz je od „południe minus 12 h” dnia kursowania i uwzględniaj kursy z poprzedniego dnia.
+6. Baza Mobility Database nie wykazuje w tym zbiorze `transfers.txt`, więc przesiadki piesze liczymy sami.
+7. Nazwa przystanku nie jest unikalna. Grupuj po nazwie **i** odległości do 500 m. Id grupy musi być deterministyczne.
+8. `pickup_type = 1` oznacza zakaz wsiadania, `drop_off_type = 1` zakaz wysiadania.
+9. Pliki mogą mieć BOM i pola w cudzysłowach. Użyj parsera CSV, nie `split(',')`.
+
+---
+
+## 6. Interfejs [DECYZJA, do zastąpienia makietami M4]
+
+**Zasady:** język polski, użycie jedną ręką w biegu, pola dotyku min. 48 px, kontrast WCAG AA, etykiety dla czytników ekranu, obsługa stanów: ładowanie, pusto, błąd, brak sieci. Tylko jasny motyw. Teksty w `packages/shared/src/texts.ts`.
+
+**Zakładki:** Planuj · Mapa · Odjazdy · Konto. Na trzech pierwszych jest pływający przycisk **Zgłoś**.
+
+| Ekran | Zawartość |
+|---|---|
+| Planuj | pola „Skąd” (domyślnie „Moja lokalizacja”) i „Dokąd”, zamiana miejsc, „Teraz” lub wybrana godzina, lista połączeń |
+| Szczegóły połączenia | odcinki na osi czasu, trasa na mapie, przycisk „Rozpocznij podróż” |
+| Mapa | pinezki zgłoszeń, filtr kategorii i linii, karta szczegółów z „Potwierdzam” / „Już nieaktualne” |
+| Odjazdy | najbliższe przystanki, wyszukiwarka, tablica z oznaczeniem „na żywo” lub „rozkład” |
+| Zgłoś (arkusz od dołu) | góra: przystanek i linia (można zmienić); dół: 6 dużych kafelków kategorii |
+| Konto | logowanie, rejestracja, regulamin, prywatność, źródło danych ZTM, wylogowanie |
+
+**Jak liczymy „maks. 2 kliknięcia” [KARTA]:** (1) „Zgłoś”, (2) kafelek kategorii = zgłoszenie wysłane. Bez ekranu potwierdzenia, za to z paskiem „Zgłoszono. Cofnij”. Warunek: użytkownik jest zalogowany, a lokalizacja jest znana. Ręczna zmiana linii lub przystanku może kosztować dodatkowe dotknięcia.
+
+**Przypomnienie o bilecie:** „Pamiętaj o ważnym bilecie. KanarAlert informuje o sytuacji w komunikacji i nie zachęca do jazdy bez biletu.”
+
+---
+
+## 7. Scenariusz demo (test akceptacyjny całości)
+
+Sprzęt: telefon A (zalogowany `ania@kanaralert.test`), telefon B lub emulator (niezalogowany), laptop z API i panelem.
+
+| # | Krok | Oczekiwany efekt |
+|---|---|---|
+| 1 | B, bez konta: Planuj, z „Politechnika” do „Os. Sobieskiego” | co najmniej 1 połączenie z linią, godzinami i czasem przejazdu |
+| 2 | B: trasa wymagająca przesiadki (pary wybiera T08) | połączenie z przesiadką, szczegóły i trasa na mapie |
+| 3 | B: „Rozpocznij podróż” | przypomnienie o bilecie |
+| 4 | B: Odjazdy z ronda Kaponiera | tablica odjazdów, część z opóźnieniem |
+| 5 | A: „Zgłoś” → „Kontrola biletów” | 2 dotknięcia, linia i przystanek podpowiedziane, przypomnienie o bilecie |
+| 6 | B: Mapa | nowa pinezka pojawia się w ≤ 10 s, bez odświeżania ręcznego |
+| 7 | B: „Potwierdzam” → aplikacja prosi o konto → rejestracja | po rejestracji głos zostaje oddany, licznik rośnie, czas wygaśnięcia się wydłuża |
+| 8 | B: odrzuca przygotowane zgłoszenie z 2 odrzuceniami | zgłoszenie znika z mapy |
+| 9 | A: kolejne zgłoszenia aż do limitu | przy 6. zgłoszeniu czytelny komunikat z godziną odblokowania |
+| 10 | Panel: moderator usuwa zgłoszenie A i blokuje konto | pinezka znika u B w ≤ 10 s, A nie może zgłaszać |
+
+Nazwy przystanków sprawdź w danych; jeśli brzmią inaczej, popraw je tutaj.
+
+**Pułapki na żywo:** sieci uczelniane często blokują ruch między urządzeniami, więc użyj hotspotu z telefonu. Tunel Expo obejmuje tylko kod aplikacji, nie API. Mapa potrzebuje internetu. Sala może być daleko od przystanku, dlatego `demoLocation` pozwala udawać położenie przy rondzie Kaponiera.
+
+---
+
+## 8. Zadania
+
+Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i panel → **F3** spięcie. Po T02 fazy F1 i F2 mogą iść równolegle, bo aplikacja ma dane mock.
+
+### F0 – fundament
+
+#### T01 – Szkielet repo
+- **Zależy od:** –
+- **Pliki:** katalog główny, puste pakiety w `apps/*` i `packages/shared`
+- **Zrób:** npm workspaces, TypeScript strict, ESLint, Prettier, Vitest, `.env.example`, `.gitignore`. Pusta aplikacja Expo, serwer Fastify z `GET /health`, pusta strona Vite. `CLAUDE.md` i `AGENTS.md` o treści: „Przed pracą przeczytaj `backlog.md`, sekcje 0–7, 9 i 11. To jedyne źródło prawdy.”
+- **Gotowe, gdy:**
+  - [ ] `npm install && npm run check` przechodzi na czystym klonie,
+  - [ ] trzy polecenia `dev:*` uruchamiają swoje części,
+  - [ ] aplikacja otwiera się w Expo Go (jeśli nie masz telefonu, zapisz to w dzienniku jako do sprawdzenia przez człowieka).
+
+#### T02 – Kontrakty i dane mock
+- **Zależy od:** T01
+- **Pliki:** `packages/shared/**`
+- **Zrób:** schematy Zod dla całej sekcji 5, kategorie, teksty, kody błędów, `haversine`. Dane mock dla każdego endpointu publicznego.
+- **Gotowe, gdy:**
+  - [ ] test sprawdza, że każdy mock przechodzi przez swój schemat,
+  - [ ] typy importują się w `api`, `mobile` i `admin`.
+
+#### T03 – Archiwum GTFS i rozpoznanie danych
+- **Zależy od:** T01
+- **Pliki:** `data/gtfs/**`, `docs/gtfs-notatki.md`
+- **Zrób:** pobierz `20261215_20261223.zip` (ok. 11 MB) i zapisz w repo. Jeśli zniknął ze strony, weź inne archiwum obejmujące zwykły dzień roboczy i zmień `DEMO_NOW` oraz `GTFS_ZIP`. Jeśli środowisko blokuje pobieranie, ustaw `BLOCKED` i poproś człowieka o plik. Nie twórz zmyślonego rozkładu. Opisz: pliki, kolumny, liczbę wierszy, zakres dat, `route_type`, obecność `shapes`, format `trip_id`. Zweryfikuj pułapki oznaczone [SPRAWDŹ], które da się sprawdzić na archiwum.
+- **Gotowe, gdy:**
+  - [ ] data z `DEMO_NOW` ma aktywne kursy według `calendar` / `calendar_dates`,
+  - [ ] notatki istnieją, a sekcja 5 jest poprawiona tam, gdzie dane mówią co innego.
+
+### F1 – backend
+
+#### T04 – Rdzeń API
+- **Zależy od:** T02
+- **Pliki:** `apps/api/src/{server,config,clock}.ts`, `apps/api/src/db/**`, `apps/api/migrations/**`
+- **Zrób:** konfiguracja z walidacją, `clock.ts` według sekcji 4 i reguła lint na `Date.now()`, migracje, jednolity format błędów, walidacja Zod, CORS dla panelu, logi bez treści żądań i bez tokenów, `GET /v1/config`. Serwer nasłuchuje na `0.0.0.0`, żeby telefon go widział.
+- **Gotowe, gdy:**
+  - [ ] test: zegar demo startuje od `DEMO_NOW` i płynie,
+  - [ ] błędne dane dają `400 VALIDATION` w ustalonym formacie,
+  - [ ] `/v1/config` przechodzi przez schemat.
+
+#### T05 – Import GTFS
+- **Zależy od:** T03, T04
+- **Pliki:** `apps/api/src/gtfs/import*`, migracja tabel `gtfs_*`
+- **Zrób:** strumieniowy import ZIP do SQLite w jednej transakcji, grupy przystanków, aktywne `service_id` dla daty, czasy w sekundach (także > 24 h). Ręcznie napisany mini-GTFS (ok. 8 przystanków, 4 linie, w tym kurs po północy) jako dane do testów.
+- **Gotowe, gdy:**
+  - [ ] `npm run gtfs:import` działa na prawdziwym archiwum, a drugi przebieg daje ten sam wynik,
+  - [ ] liczby wierszy zgadzają się z notatkami T03,
+  - [ ] testy: BOM, cudzysłowy, `25:10:00`, dwa odległe przystanki o tej samej nazwie to dwie grupy.
+
+#### T06 – Przystanki, linie, odjazdy
+- **Zależy od:** T05
+- **Pliki:** `apps/api/src/gtfs/{stops,departures,lines}*`
+- **Zrób:** endpointy `stops`, `stops/nearby`, `departures`, `lines`. Odjazdy pomijają ostatni przystanek kursu i `pickup_type = 1`. Bez danych na żywo: `delayS: null`, `realtime: false`.
+- **Gotowe, gdy:**
+  - [ ] wyszukiwanie działa bez polskich znaków i bez względu na wielkość liter,
+  - [ ] po północy widać kursy z poprzedniego dnia rozkładowego (test),
+  - [ ] odpowiedzi wracają w < 200 ms na pełnych danych.
+
+#### T07 – Silnik planera (RAPTOR)
+- **Zależy od:** T05
+- **Pliki:** `apps/api/src/planner/**`
+- **Zrób:** czysty moduł bez HTTP.
+  - Kursy grupuj we **wzorce** o identycznej sekwencji przystanków i tych samych zasadach wsiadania. Linia GTFS to nie wzorzec. Jeśli kursy się wyprzedzają, rozdziel wzorzec.
+  - W pamięci trzymaj dzień bieżący i kursy z poprzedniego dnia po 24:00.
+  - Maks. 3 przesiadki (4 rundy).
+  - Dojście pieszo: odległość w linii prostej × 1,3, prędkość 1,2 m/s, do 800 m na początku i końcu, do 300 m przy przesiadce.
+  - Min. czas przesiadki: 60 s na tym samym słupku; na inny słupek 60 s + dojście.
+  - Wynik: zbiór Pareto (czas przyjazdu, liczba przesiadek), rekonstrukcja odcinków.
+- **Gotowe, gdy:**
+  - [ ] testy na mini-GTFS: bezpośrednio, 1 przesiadka, przesiadka z dojściem, brak trasy, po północy, zakaz wsiadania, ucieczka kursu przy zbyt krótkiej przesiadce,
+  - [ ] na mini-GTFS wynik zgadza się z prostym przeszukiwaniem wyczerpującym dla losowych par,
+  - [ ] na pełnych danych pojedyncze zapytanie trwa < 500 ms.
+
+#### T08 – Endpoint planera
+- **Zależy od:** T06, T07
+- **Pliki:** `apps/api/src/planner/route.ts`
+- **Zrób:** `POST /v1/plan`. Do 5 połączeń z kolejnych odjazdów, bez duplikatów i bez zdominowanych (późniejszy przyjazd przy wcześniejszym lub równym odjeździe i nie mniejszej liczbie przesiadek). Trasa z `shapes`, a gdy ich brak, linia przez przystanki. Krótki dystans (< 800 m) daje też wariant pieszy. Wybierz do scenariusza jedną parę bezpośrednią i jedną z przesiadką.
+- **Gotowe, gdy:**
+  - [ ] działa bez tokenu (US 16),
+  - [ ] 3 połączenia porównano ręcznie z surowymi wierszami `stop_times.txt`, wynik zapisany w dzienniku,
+  - [ ] sekcja 7 ma prawdziwe nazwy przystanków,
+  - [ ] odpowiedź < 1,5 s.
+
+#### T09 – Konta
+- **Zależy od:** T04
+- **Pliki:** `apps/api/src/auth/**`
+- **Zrób:** rejestracja, logowanie, `me`, JWT na 7 dni, funkcje `requireUser`, `optionalUser`, `requireAdmin`. Hasło min. 8 znaków. Zapis wersji i czasu akceptacji regulaminu. Blokada i rola sprawdzane w bazie przy każdym żądaniu, nie z tokenu.
+- **Gotowe, gdy:**
+  - [ ] rejestracja bez akceptacji regulaminu daje `400`,
+  - [ ] zły e-mail i złe hasło dają identyczną odpowiedź,
+  - [ ] hasło ani hash nie pojawiają się w odpowiedziach i logach.
+
+#### T10 – Zgłoszenia i podpowiedzi
+- **Zależy od:** T06, T09
+- **Pliki:** `apps/api/src/incidents/{routes,service,suggest}*`
+- **Zrób:** tworzenie, lista, szczegóły, wycofanie, `report-suggestions`. Podpowiedź: najbliższa grupa przystanków do 300 m; linie z odjazdem od −3 do +10 min; `suggestedLine` to najbliższy odjazd. Jeśli przystanku brak w zasięgu, zwróć `stop: null`. Linia musi istnieć, przystanek też.
+- **Gotowe, gdy:**
+  - [ ] bez tokenu: czytanie działa, zapis daje `401`,
+  - [ ] odpowiedź publiczna nie zawiera autora (test na obecność pól),
+  - [ ] filtry kategorii i linii działają razem,
+  - [ ] wycofanie po 60 s daje `409 UNDO_EXPIRED`.
+
+#### T11 – Głosy, wygasanie, limit
+- **Zależy od:** T10
+- **Pliki:** `apps/api/src/incidents/{votes,rules}*`
+- **Zrób:** reguły z sekcji 5 jako czyste funkcje, głosowanie w transakcji, limit zgłoszeń.
+- **Gotowe, gdy testy potwierdzają:**
+  - [ ] wygaśnięcie dokładnie w `expiresAt`, przedłużenie i górną granicę 3×TTL,
+  - [ ] zniknięcie po 3 odrzuceniach netto i zmianę głosu bez podwójnego liczenia,
+  - [ ] `403` przy głosie na własne zgłoszenie i na zablokowanym koncie,
+  - [ ] `429` przy 6. zgłoszeniu wraz z `retryAt`.
+
+#### T12 – API moderatora
+- **Zależy od:** T11
+- **Pliki:** `apps/api/src/admin/**`
+- **Zrób:** endpointy `/v1/admin/*`. Usunięcie to zmiana statusu, nie kasowanie wiersza. Moderator nie może zablokować samego siebie.
+- **Gotowe, gdy:**
+  - [ ] zwykły użytkownik dostaje `403`, brak tokenu `401`,
+  - [ ] usunięte zgłoszenie znika z publicznej listy, a zablokowane konto natychmiast traci możliwość zapisu mimo ważnego tokenu.
+
+#### T13 – Opóźnienia (GTFS-RT)
+- **Zależy od:** T06
+- **Pliki:** `apps/api/src/rt/**`
+- **Zrób:** jeden interfejs `getDelay(tripId, stopSequence)` i trzy tryby. `simulated`: powtarzalne opóźnienia 0–8 min dla ok. 40% kursów, z ustalonym ziarnem. `live`: pobieranie `trip_updates.pb` co 30 s, z pułapkami z sekcji 5. `off`: brak danych. Dane starsze niż 3 min traktuj jak brak danych. Awaria źródła nigdy nie psuje tablicy odjazdów.
+- **Uwaga:** w trybie `simulated` aplikacja pokazuje „demo”, nie „na żywo”. Nie udajemy prawdziwych danych.
+- **Gotowe, gdy:**
+  - [ ] testy na zapisanej próbce `.pb` lub jej ręcznie zbudowanym odpowiedniku obejmują ujemne opóźnienie na pętli,
+  - [ ] po odcięciu źródła odjazdy wracają do rozkładu.
+
+### F2 – aplikacja i panel
+
+#### T14 – Szkielet aplikacji
+- **Zależy od:** T02
+- **Pliki:** `apps/mobile/app/_layout*`, `apps/mobile/app/(tabs)/_layout*`, `apps/mobile/src/{api,components,theme}/**`
+- **Zrób:** zakładki, motyw, klient API z walidacją Zod i obsługą błędów, tryb mock, przesunięcie zegara z `/v1/config`, hook lokalizacji (pozwolenie, odmowa, `demoLocation`), komponenty stanów, pasek „Brak połączenia”.
+- **Gotowe, gdy:**
+  - [ ] aplikacja działa na mockach bez backendu,
+  - [ ] odmowa lokalizacji nie blokuje żadnego ekranu,
+  - [ ] wyłączony serwer daje komunikat i przycisk „Spróbuj ponownie”, nie pusty ekran.
+
+#### T15 – Planer
+- **Zależy od:** T14 (pełny test: T08)
+- **Pliki:** `apps/mobile/app/(tabs)/index*`, `apps/mobile/app/journey*`, `apps/mobile/src/features/planner/**`
+- **Zrób:** ekrany „Planuj” i „Szczegóły połączenia” według sekcji 6. Podpowiedzi przystanków z opóźnieniem 250 ms.
+- **Gotowe, gdy:**
+  - [ ] kroki 1–2 scenariusza działają bez logowania na prawdziwym API,
+  - [ ] „brak połączeń” ma własny komunikat, inny niż błąd.
+
+#### T16 – Odjazdy
+- **Zależy od:** T14 (pełny test: T06, T13)
+- **Pliki:** `apps/mobile/app/(tabs)/departures*`, `apps/mobile/src/features/departures/**`
+- **Zrób:** najbliższe przystanki, wyszukiwarka, tablica odświeżana co 15 s, rozróżnienie: rozkład, na żywo, demo.
+- **Gotowe, gdy:** 
+  - [ ] krok 4 scenariusza działa,
+  - [ ] bez danych na żywo tablica nadal pokazuje rozkład.
+
+#### T17 – Konto w aplikacji
+- **Zależy od:** T14 (pełny test: T09)
+- **Pliki:** `apps/mobile/app/(tabs)/account*`, `apps/mobile/app/auth*`, `apps/mobile/src/features/auth/**`
+- **Zrób:** rejestracja z niezaznaczonym domyślnie polem zgody, logowanie, wylogowanie, token w `expo-secure-store`. Robocze teksty regulaminu i polityki prywatności z wyraźnym nagłówkiem „Wersja robocza demo, bez konsultacji prawnej”. Informacja o danych ZTM. Mechanizm „dokończ po zalogowaniu”: akcja, która wymagała konta, wykonuje się po powrocie.
+- **Gotowe, gdy:**
+  - [ ] sesja przetrwa restart aplikacji,
+  - [ ] odrzucony token (`401`) wylogowuje z komunikatem,
+  - [ ] głos lub zgłoszenie rozpoczęte bez konta wykonuje się po rejestracji dokładnie raz.
+
+#### T18 – Mapa i głosowanie
+- **Zależy od:** T14, T17 (pełny test: T10, T11)
+- **Pliki:** `apps/mobile/app/(tabs)/map*`, `apps/mobile/src/features/incidents/**`
+- **Zrób:** pinezki, filtry kategorii i linii, karta szczegółów z głosami i czasem do wygaśnięcia, polling co 5 s tylko na widocznym ekranie. Zgłoszenia na tym samym przystanku nie mogą się zasłaniać (przesunięcie lub lista).
+- **Gotowe, gdy:**
+  - [ ] kroki 6–8 scenariusza działają na dwóch urządzeniach,
+  - [ ] polling nie przesuwa mapy i nie zamyka otwartej karty,
+  - [ ] podgląd działa bez konta.
+
+#### T19 – Zgłaszanie w 2 dotknięciach
+- **Zależy od:** T17, T18 (pełny test: T10, T11)
+- **Pliki:** `apps/mobile/src/features/report/**`
+- **Zrób:** przycisk i arkusz „Zgłoś” według sekcji 6. Podpowiedzi pobierane w tle, zanim użytkownik otworzy arkusz. Blokada podwójnego wysłania. Pasek „Cofnij” przez 10 s.
+- **Gotowe, gdy:**
+  - [ ] zalogowany użytkownik ze znaną lokalizacją wysyła zgłoszenie dokładnie 2 dotknięciami,
+  - [ ] bez lokalizacji można wybrać przystanek ręcznie,
+  - [ ] szybkie podwójne dotknięcie tworzy jedno zgłoszenie,
+  - [ ] limit pokazuje komunikat z godziną.
+
+#### T20 – Przypomnienie o bilecie
+- **Zależy od:** T15, T18, T19
+- **Pliki:** `apps/mobile/src/features/ticket/**` oraz miejsca wywołania
+- **Zrób:** komponent z tekstem z sekcji 6 w trzech miejscach: „Rozpocznij podróż”, po zgłoszeniu kontroli, w karcie szczegółów kontroli. Bez linków do zakupu.
+- **Gotowe, gdy:**
+  - [ ] widać je we wszystkich trzech miejscach,
+  - [ ] nie dokłada dotknięcia do procesu zgłaszania,
+  - [ ] przejrzano wszystkie teksty aplikacji pod kątem sekcji 3.
+
+#### T21 – Panel moderatora
+- **Zależy od:** T02 (pełny test: T12)
+- **Pliki:** `apps/admin/**`
+- **Zrób:** logowanie, tabela zgłoszeń z filtrem statusu, autorem i liczbą głosów, „Usuń” oraz „Zablokuj / Odblokuj konto” z potwierdzeniem, odświeżanie co 5 s. Token w pamięci karty.
+- **Gotowe, gdy:** 
+  - [ ] krok 10 scenariusza działa,
+  - [ ] konto bez roli admina widzi odmowę dostępu.
+
+### F3 – spięcie
+
+#### T22 – Dane startowe i reset
+- **Zależy od:** T08, T12, T13
+- **Pliki:** `scripts/demo-reset*`, `apps/api/src/db/seed*`
+- **Zrób:** konta `ania@`, `bartek@`, `celina@` i `moderator@kanaralert.test` z hasłem z `SEED_PASSWORD`. Ok. 10 aktywnych zgłoszeń we wszystkich kategoriach, na prawdziwych liniach i przystankach, z czasem względem zegara. W tym jedno z dokładnie 2 odrzuceniami (krok 8). Ania ma czysty limit. Automatyczny reset przy starcie w trybie demo.
+- **Gotowe, gdy:**
+  - [ ] dwa resety z rzędu dają ten sam stan,
+  - [ ] każda linia w seedzie faktycznie obsługuje swój przystanek,
+  - [ ] reset nie działa przy `DEMO_MODE=0`.
+
+#### T23 – Test dymny i obciążenie
+- **Zależy od:** T22
+- **Pliki:** `scripts/{smoke,load}*`
+- **Zrób:** `npm run smoke` przechodzi scenariusz z sekcji 7 po HTTP na świeżym serwerze. Lekki test obciążenia: 50 równoległych klientów przez 60 s, mieszanka 70% zgłoszenia, 20% odjazdy, 10% planer.
+- **Gotowe, gdy:**
+  - [ ] smoke przechodzi dwa razy z rzędu,
+  - [ ] test obciążenia: brak błędów 5xx, wyniki (p50, p95) w dzienniku. To pomiar na laptopie, nie dowód gotowości na pilotaż.
+
+#### T24 – Próba generalna i README
+- **Zależy od:** T15, T16, T19, T20, T21, T23
+- **Pliki:** `README.md`, poprawki błędów w dowolnym miejscu
+- **Zrób:** README: instalacja od zera, uruchomienie, adres IP i hotspot, konta, scenariusz, typowe problemy, znane ograniczenia. Przejście scenariusza na prawdziwych urządzeniach.
+- **Gotowe, gdy:**
+  - [ ] osoba spoza projektu uruchomi demo z samego README,
+  - [ ] scenariusz z sekcji 7 przeszedł dwa razy z rzędu na urządzeniach (**potwierdza człowiek**),
+  - [ ] istnieje nagranie ekranu jako plan awaryjny (robi człowiek).
+
+---
+
+## 9. Tablica statusów
+
+Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
+
+| ID | Zadanie | Zależy od | Status | Kto |
+|---|---|---|---|---|
+| T01 | Szkielet repo | – | TODO | |
+| T02 | Kontrakty i mocki | T01 | TODO | |
+| T03 | Archiwum GTFS | T01 | TODO | |
+| T04 | Rdzeń API | T02 | TODO | |
+| T05 | Import GTFS | T03, T04 | TODO | |
+| T06 | Przystanki, odjazdy | T05 | TODO | |
+| T07 | Silnik RAPTOR | T05 | TODO | |
+| T08 | Endpoint planera | T06, T07 | TODO | |
+| T09 | Konta | T04 | TODO | |
+| T10 | Zgłoszenia | T06, T09 | TODO | |
+| T11 | Głosy, wygasanie, limit | T10 | TODO | |
+| T12 | API moderatora | T11 | TODO | |
+| T13 | GTFS-RT | T06 | TODO | |
+| T14 | Szkielet aplikacji | T02 | TODO | |
+| T15 | Planer (ekran) | T14 | TODO | |
+| T16 | Odjazdy (ekran) | T14 | TODO | |
+| T17 | Konto (ekran) | T14 | TODO | |
+| T18 | Mapa i głosowanie | T14, T17 | TODO | |
+| T19 | Zgłaszanie | T17, T18 | TODO | |
+| T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
+| T21 | Panel moderatora | T02 | TODO | |
+| T22 | Seed i reset | T08, T12, T13 | TODO | |
+| T23 | Smoke i obciążenie | T22 | TODO | |
+| T24 | Próba generalna | T15, T16, T19, T20, T21, T23 | TODO | |
+
+„Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
+
+**Jeśli brakuje czasu, tnij w tej kolejności:** test obciążenia (część T23) → T13 (zostaje sam rozkład) → T16. Nie tnij T11, T12, T20 ani T21, bo odpowiadają na główne ryzyka: fałszywe zgłoszenia i zarzut zachęcania do jazdy bez biletu.
+
+---
+
+## 10. Po demo (nie rób bez polecenia człowieka)
+
+- **B1** – ostrzeżenie przy połączeniu: „Na linii 5 zgłoszono awarię” (tylko `breakdown` i `delay_detour`), bez zmiany trasy. Najtańszy krok w stronę US 11.
+- US 11 trasy omijające awarie i objazdy · US 8 push · US 10 reputacja · US 5 ulubione · logowanie Google/Apple (reszta US 15)
+- Przed pilotażem: usuwanie konta, reset hasła, weryfikacja e-maila, HTTPS i hosting, automatyczny wybór archiwum GTFS, konsultacja prawna, pełne testy obciążeniowe.
+
+---
+
+## 11. Dziennik (dopisuj na końcu, nie kasuj)
+
+Szablon:
+```
+### RRRR-MM-DD · Txx · kto
+Zrobione: …
+Sprawdzone: polecenie → wynik
+Odstępstwa od planu: … (albo „brak”)
+Następny agent musi wiedzieć: …
+```
+
+### 2026-12-22 · start
+Zrobione: backlog powstał z arkusza zespołu (karta projektu, interesariusze, ryzyka, product backlog, MVP, kamienie milowe).
+Sprawdzone: adresy i nazwy plików GTFS na stronie ZTM. **Zawartości archiwum nie otwierano**, robi to T03.
+Następny agent musi wiedzieć: stos technologiczny, reguły liczbowe i układ ekranów to decyzje na potrzeby demo, nie ustalenia zespołu.
