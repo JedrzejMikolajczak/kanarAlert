@@ -1,11 +1,31 @@
 export { registerIncidentRoutes, type IncidentRouteOptions } from './routes';
 export {
+  CONFIRM_EXTENSION_DIVISOR,
+  MAX_TTL_MULTIPLIER,
+  REJECT_NET_THRESHOLD,
+  REPORT_LIMIT_MAX,
+  REPORT_LIMIT_WINDOW_MS,
   UNDO_WINDOW_MS,
+  applyVoteRule,
+  computeExtendedExpiresAt,
+  computeInitialExpiresAt,
+  computeMaxExpiresAt,
+  evaluateReportLimit,
+  getCategoryTtlMs,
+  isIncidentActive,
+  isWithinUndoWindow,
+  resolveIncidentStatus,
+  roundUpToWholeSecondMs,
+  shouldRejectIncident,
+  type ApplyVoteInput,
+  type ApplyVoteResult,
+  type ReportLimitResult,
+} from './rules';
+export {
   createIncident,
   getEffectiveIncidentStatus,
   getIncidentById,
   insertIncidentRecord,
-  isWithinUndoWindow,
   lineExists,
   listActiveIncidents,
   toPublicIncident,
@@ -21,3 +41,4 @@ export {
   getReportSuggestions,
   type GetReportSuggestionsOptions,
 } from './suggest';
+export { voteOnIncident } from './votes';

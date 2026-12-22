@@ -1,18 +1,26 @@
 import { randomUUID } from 'node:crypto';
-import {
-  CATEGORIES_BY_ID,
-  type CreateIncidentBody,
-  type Incident,
-  type IncidentStatus,
-  type IncidentsQuery,
-  type VoteValue,
+import type {
+  CreateIncidentBody,
+  Incident,
+  IncidentStatus,
+  IncidentsQuery,
+  VoteValue,
 } from '@kanaralert/shared';
 import type Database from 'better-sqlite3';
 import { AppError } from '../appErrors';
 import { formatWarsawIso } from '../clock';
 import { getStopGroupById } from '../gtfs/stops';
+import {
+  REPORT_LIMIT_WINDOW_MS,
+  UNDO_WINDOW_MS,
+  computeInitialExpiresAt,
+  evaluateReportLimit,
+  isWithinUndoWindow,
+  resolveIncidentStatus,
+  roundUpToWholeSecondMs,
+} from './rules';
 
-export const UNDO_WINDOW_MS = 60_000;
+export { UNDO_WINDOW_MS, isWithinUndoWindow };
 
 export interface IncidentRow {
   id: string;
@@ -42,17 +50,7 @@ export function getEffectiveIncidentStatus(
   row: Pick<IncidentRow, 'status' | 'expires_at'>,
   nowMs: number,
 ): IncidentStatus {
-  if (row.status === 'active' && row.expires_at <= nowMs) {
-    return 'expired';
-  }
-  return row.status;
-}
-
-/**
- * Sprawdza, czy zgłoszenie mieści się jeszcze w oknie cofnięcia (do 60 s włącznie).
- */
-export function isWithinUndoWindow(createdAtMs: number, nowMs: number): boolean {
-  return nowMs - createdAtMs <= UNDO_WINDOW_MS;
+  return resolveIncidentStatus(row.status, row.expires_at, nowMs);
 }
 
 /**
@@ -100,8 +98,8 @@ export function lineExists(db: Database.Database, line: string): boolean {
 }
 
 /**
- * Wstawia wiersz zgłoszenia do bazy i zwraca publiczny obiekt `Incident`.
- * Wydzielone jako pojedynczy punkt zapisu, aby T11 mogło objąć je transakcją z limitem zgłoszeń.
+ * Wstawia wiersz zgłoszenia do bazy w transakcji `immediate` wraz ze sprawdzeniem limitu
+ * (5 zgłoszeń w oknie 60 min na konto, niezależnie od statusu).
  */
 export function insertIncidentRecord(
   db: Database.Database,
@@ -116,48 +114,71 @@ export function insertIncidentRecord(
     nowMs: number;
   },
 ): Incident {
-  const id = randomUUID();
-  const ttlMs = CATEGORIES_BY_ID[params.category].ttlS * 1000;
-  const createdAt = params.nowMs;
-  const expiresAt = params.nowMs + ttlMs;
+  const runInTx = db.transaction((): Incident => {
+    const windowStartMs = params.nowMs - REPORT_LIMIT_WINDOW_MS;
+    const recentRows = db
+      .prepare(
+        `SELECT created_at
+         FROM incidents
+         WHERE user_id = ? AND created_at > ?
+         ORDER BY created_at ASC`,
+      )
+      .all(params.userId, windowStartMs) as Array<{ created_at: number }>;
 
-  db.prepare(
-    `INSERT INTO incidents (
-       id, user_id, category, line, stop_group_id, stop_name, lat, lon, status, created_at, expires_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
-  ).run(
-    id,
-    params.userId,
-    params.category,
-    params.line,
-    params.stopGroupId,
-    params.stopName,
-    params.lat,
-    params.lon,
-    createdAt,
-    expiresAt,
-  );
+    const limit = evaluateReportLimit(
+      recentRows.map((row) => row.created_at),
+      params.nowMs,
+    );
+    if (!limit.allowed) {
+      throw new AppError('REPORT_LIMIT', undefined, {
+        retryAt: formatWarsawIso(roundUpToWholeSecondMs(limit.retryAtMs)),
+      });
+    }
 
-  return toPublicIncident(
-    {
+    const id = randomUUID();
+    const createdAt = params.nowMs;
+    const expiresAt = computeInitialExpiresAt(params.category, createdAt);
+
+    db.prepare(
+      `INSERT INTO incidents (
+         id, user_id, category, line, stop_group_id, stop_name, lat, lon, status, created_at, expires_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+    ).run(
       id,
-      user_id: params.userId,
-      category: params.category,
-      line: params.line,
-      stop_group_id: params.stopGroupId,
-      stop_name: params.stopName,
-      lat: params.lat,
-      lon: params.lon,
-      status: 'active',
-      created_at: createdAt,
-      expires_at: expiresAt,
-      confirms: 0,
-      rejects: 0,
-      my_vote: null,
-    },
-    params.nowMs,
-    params.userId,
-  );
+      params.userId,
+      params.category,
+      params.line,
+      params.stopGroupId,
+      params.stopName,
+      params.lat,
+      params.lon,
+      createdAt,
+      expiresAt,
+    );
+
+    return toPublicIncident(
+      {
+        id,
+        user_id: params.userId,
+        category: params.category,
+        line: params.line,
+        stop_group_id: params.stopGroupId,
+        stop_name: params.stopName,
+        lat: params.lat,
+        lon: params.lon,
+        status: 'active',
+        created_at: createdAt,
+        expires_at: expiresAt,
+        confirms: 0,
+        rejects: 0,
+        my_vote: null,
+      },
+      params.nowMs,
+      params.userId,
+    );
+  });
+
+  return runInTx.immediate();
 }
 
 /**

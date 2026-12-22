@@ -644,7 +644,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T08 | Endpoint planera | T06, T07 | TODO | |
 | T09 | Konta | T04 | DONE | Gemini / Claude |
 | T10 | Zgłoszenia | T06, T09 | DONE | Gemini / Claude |
-| T11 | Głosy, wygasanie, limit | T10 | TODO | |
+| T11 | Głosy, wygasanie, limit | T10 | DONE | Gemini / Claude |
 | T12 | API moderatora | T11 | TODO | |
 | T13 | GTFS-RT | T06 | TODO | |
 | T14 | Szkielet aplikacji | T02 | DONE | Gemini / Claude |
@@ -758,3 +758,9 @@ Zrobione: moduł `apps/api/src/incidents/**`: `POST /v1/incidents`, `GET /v1/inc
 Sprawdzone: `npm ci && npm run check` → 0 (146/146); żywy serwer na tymczasowej bazie z pełnym GTFS: gość czyta (200), zapis i usuwanie bez tokenu → 401; odpowiedź publiczna bez autora (pola obejrzane, testy kluczy przechodzą); filtry `category` + `line` łączą się przez AND; wycofanie od razu → 204, po 61 s → 409 `UNDO_EXPIRED`; Kaponiera o 15:30 → przystanek i linia w ok. 7 ms; w logu serwera brak współrzędnych, e-maila i tokenu.
 Odstępstwa od planu: poza plikami zadania 2 linie w `apps/api/src/app.ts` (rejestracja tras z `getDelay`).
 Następny agent musi wiedzieć: T11 może objąć limit i `insertIncidentRecord` jedną transakcją; efektywny status liczy `getEffectiveIncidentStatus`, a publiczny obiekt buduje `toPublicIncident` (`service.ts`); zablokowane konto nie może też wycofać zgłoszenia (403 `BLOCKED`); nieznany przystanek lub linia → 400 `VALIDATION`.
+
+### 2026-12-22 · T11 · Gemini, review: Claude
+Zrobione: reguły sekcji 5 jako czyste funkcje (`apps/api/src/incidents/rules.ts`), `POST /v1/incidents/:id/votes` z głosowaniem w transakcji `immediate` (`votes.ts`) i limit 5 zgłoszeń na 60 min z `429 REPORT_LIMIT` + `retryAt` w jednej transakcji z zapisem zgłoszenia.
+Sprawdzone: `npm ci && npm run check` → 0 (173/173); `npx vitest run` na `rules.test.ts` i `votes.test.ts` → 27/27 (wygaśnięcie w `expiresAt`, limit 3×TTL, 3 odrzucenia netto, zmiana głosu, 403, 429); żywy serwer z pełnym GTFS i tymczasową bazą: głos na własne → 403, zmiana confirm→reject bez podwójnego liczenia, trzeci reject netto → `rejected`, potem 409, 6. zgłoszenie → 429 z `retryAt`, w logu brak e-maili i tokenów; 403 `BLOCKED` sprawdzony tylko testem.
+Odstępstwa od planu: poza `{votes,rules}*` małe zmiany w `apps/api/src/incidents/{service,routes,index}.ts` (podpięcie limitu, rejestracja trasy, eksporty).
+Następny agent musi wiedzieć: kolejność błędów głosowania: 401 → 403 `BLOCKED` → 400 → 404 → 403 `OWN_INCIDENT` → 409 `INCIDENT_CLOSED`; `rejected` jest końcowy; powtórzenie tego samego głosu nic nie zmienia; `retryAt` jest zaokrąglane w górę do pełnej sekundy; stałe reguł eksportuje `apps/api/src/incidents`.

@@ -3,10 +3,12 @@ import {
   IncidentParamsSchema,
   IncidentsQuerySchema,
   ReportSuggestionsBodySchema,
+  VoteIncidentBodySchema,
   type CreateIncidentResponse,
   type IncidentResponse,
   type IncidentsResponse,
   type ReportSuggestionsResponse,
+  type VoteIncidentResponse,
 } from '@kanaralert/shared';
 import type { FastifyInstance } from 'fastify';
 import { parseOrThrow } from '../appErrors';
@@ -14,6 +16,7 @@ import { optionalUser, requireActiveUser } from '../auth';
 import type { GetTripStopDelay } from '../gtfs/departures';
 import { createIncident, getIncidentById, listActiveIncidents, withdrawIncident } from './service';
 import { getReportSuggestions } from './suggest';
+import { voteOnIncident } from './votes';
 
 export interface IncidentRouteOptions {
   getDelay?: GetTripStopDelay;
@@ -56,5 +59,12 @@ export function registerIncidentRoutes(
     const params = parseOrThrow(IncidentParamsSchema, request.params);
     withdrawIncident(app.db, params.id, user.id, app.clock.now());
     return reply.status(204).send();
+  });
+
+  app.post('/v1/incidents/:id/votes', async (request): Promise<VoteIncidentResponse> => {
+    const user = await requireActiveUser(request);
+    const params = parseOrThrow(IncidentParamsSchema, request.params);
+    const body = parseOrThrow(VoteIncidentBodySchema, request.body);
+    return voteOnIncident(app.db, params.id, user.id, body.value, app.clock.now());
   });
 }
