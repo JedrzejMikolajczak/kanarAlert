@@ -480,6 +480,17 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
   - [ ] sekcja 7 ma prawdziwe nazwy przystanków,
   - [ ] odpowiedź < 1,5 s.
 
+#### T25 – Planer: najpóźniejsze wyjście
+- **Zależy od:** T08
+- **Pliki:** `apps/api/src/planner/**`
+- **Zrób:** planer czasem każe wyjść wcześniej, niż trzeba, choć późniejsze wyjście daje ten sam przyjazd przy tej samej liczbie przesiadek (np. Częstochowska → Os. Lecha II o 11:00: wyjście 12:14, a wystarczy 13:59, przyjazd 23:52). Każde zwracane połączenie ma mieć najpóźniejszy możliwy odjazd dla swojego przyjazdu i liczby przesiadek. Kontrakt `POST /v1/plan` bez zmian.
+- **Gotowe, gdy:**
+  - [ ] test na mini-GTFS odtwarza błąd i przechodzi dopiero po poprawce,
+  - [ ] na mini-GTFS odjazdy zgadzają się z przeszukiwaniem wyczerpującym dla losowych par,
+  - [ ] na pełnych danych co najmniej 300 losowych zapytań: żadnego połączenia nie da się zastąpić późniejszym wyjściem przy nie późniejszym przyjeździe i nie większej liczbie przesiadek,
+  - [ ] połączenia ze scenariusza (sekcja 7) nadal się zgadzają,
+  - [ ] odpowiedź < 1,5 s.
+
 #### T09 – Konta
 - **Zależy od:** T04
 - **Pliki:** `apps/api/src/auth/**`
@@ -618,7 +629,7 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
   - [ ] test obciążenia: brak błędów 5xx, wyniki (p50, p95) w dzienniku. To pomiar na laptopie, nie dowód gotowości na pilotaż.
 
 #### T24 – Próba generalna i README
-- **Zależy od:** T15, T16, T19, T20, T21, T23
+- **Zależy od:** T15, T16, T19, T20, T21, T23, T25
 - **Pliki:** `README.md`, poprawki błędów w dowolnym miejscu
 - **Zrób:** README: instalacja od zera, uruchomienie, adres IP i hotspot, konta, scenariusz, typowe problemy, znane ograniczenia. Przejście scenariusza na prawdziwych urządzeniach.
 - **Gotowe, gdy:**
@@ -657,7 +668,8 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T21 | Panel moderatora | T02 | TODO | |
 | T22 | Seed i reset | T08, T12, T13 | TODO | |
 | T23 | Smoke i obciążenie | T22 | TODO | |
-| T24 | Próba generalna | T15, T16, T19, T20, T21, T23 | TODO | |
+| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25 | TODO | |
+| T25 | Planer: najpóźniejsze wyjście | T08 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
