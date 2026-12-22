@@ -669,7 +669,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T22 | Seed i reset | T08, T12, T13 | TODO | |
 | T23 | Smoke i obciążenie | T22 | TODO | |
 | T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25 | TODO | |
-| T25 | Planer: najpóźniejsze wyjście | T08 | TODO | |
+| T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
@@ -812,3 +812,9 @@ Zrobione: zakładka Mapa z pinezkami (kilka zgłoszeń w jednym miejscu = pinezk
 Sprawdzone: `npm ci && npm run check` (264/264); skrypt HTTP na tymczasowym API: gość widzi listę i szczegóły (myVote=null), głos gościa daje 401, po rejestracji „Potwierdzam” daje confirms=1, trzecie odrzucenie daje status rejected i zgłoszenie znika z listy. Polling bez przesuwania mapy i zamykania karty sprawdzony tylko przez testy i przegląd kodu. NIE sprawdzone na urządzeniach. Człowiek ma sprawdzić na telefonie A i B (Expo Go): (1) kroki 6–8 z sekcji 7, w tym pinezkę u B w ≤ 10 s i głos dokończony po rejestracji; (2) przez kilka cykli pollingu przesunięta mapa zostaje w miejscu, a otwarta karta się nie zamyka; (3) 6 zgłoszeń na jednym przystanku daje czytelną pinezkę z licznikiem i listę (iOS i, jeśli jest, Android); (4) podgląd bez konta.
 Odstępstwa od planu: poza zakresem plików zmienione `features/auth/pendingAction.ts` z testem (błąd akcji zalogowanego bez przedrostka „po zalogowaniu”) i sekcja `map` w `packages/shared/src/texts.ts`.
 Następny agent musi wiedzieć: potwierdzenie świeżego zgłoszenia nie zmienia `expiresAt` (reguła z sekcji 5: max z now + TTL/2), więc „czas się wydłuża” z kroku 7 widać dopiero po upływie ponad połowy TTL; w demo potrzebne starsze zgłoszenie z seeda (T22). Przypomnienie o bilecie (T20) wpina się przez `ticketReminderSlot` w `IncidentDetailCard`. Drobne, nienaprawione: otwarta lista przystanku przy zmianie filtra lub po logowaniu pokazuje przez chwilę „Brak aktywnych zgłoszeń na tym przystanku”.
+
+### 2026-12-22 · T25 · Gemini, review: Claude
+Zrobione: `planRoutes` po przebiegu w przód robi wsteczny przebieg RAPTOR i zwraca najpóźniejsze wyjście dla każdej pary (przyjazd, przesiadki); `collectTransitJourneys` kończy po ustaleniu 5 połączeń. Kontrakt `POST /v1/plan` bez zmian.
+Sprawdzone: `npm ci && npm run check` (267/267, po połączeniu z main z T18); 4 nowe lub rozszerzone testy padają na starych `raptor.ts` i `route.ts`; własny skrypt na pełnym GTFS (16, 19, 20 i 22.12, 2 ziarna, 1200 zapytań, 4261 połączeń): 0 połączeń z możliwym późniejszym wyjściem, 0 błędów kolejności i bufora przesiadek, pierwsza piątka zgodna z przejściem bez warunku stopu, maks. 46 ms; żywy serwer: linia 16 15:39→16:00, 13>159 15:37→16:17, Częstochowska → Os. Lecha II 22:29→23:52, odpowiedzi do 38 ms.
+Odstępstwa od planu: brak.
+Następny agent musi wiedzieć: przykład z zadania (wyjście 13:59) nie jest najpóźniejszy: dla przyjazdu 23:52 z 1 przesiadką można wyjść o 22:29, a zapytanie o 11:00 pokazuje wcześniejsze przyjazdy z 2 przesiadkami.

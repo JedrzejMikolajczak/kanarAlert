@@ -33,7 +33,6 @@ import {
 export const MAX_JOURNEYS = 5;
 export const MAX_WALK_ONLY_STRAIGHT_M = MAX_ACCESS_EGRESS_WALK_M; // < 800 m w linii prostej (jak w T07)
 const MAX_SEARCH_ITERATIONS = 12;
-const TARGET_NON_DOMINATED_POOL = 7;
 const DEFAULT_MAX_CACHED_DAYS = 3;
 const DEFAULT_MAX_CACHED_SHAPES = 256;
 const MAX_SHAPE_SNAP_DIST_M = 150;
@@ -353,7 +352,15 @@ export function collectTransitJourneys(
     }
 
     const filteredSoFar = filterAndSortTransitJourneys(collected);
-    if (filteredSoFar.length >= TARGET_NON_DOMINATED_POOL) {
+    let settledCount = 0;
+    for (const journey of filteredSoFar) {
+      if (journey.departAtMs <= minBatchDepartMs) {
+        settledCount += 1;
+      } else {
+        break;
+      }
+    }
+    if (settledCount >= MAX_JOURNEYS) {
       break;
     }
 

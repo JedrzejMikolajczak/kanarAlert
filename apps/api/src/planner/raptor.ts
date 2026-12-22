@@ -93,9 +93,48 @@ function findEarliestTrip(
 }
 
 /**
+ * Wyszukiwanie binarne: największy indeks `t` w `[loInclusive, tCount - 1]`,
+ * dla którego `arrTimes[timeOff + t * sCount + pos] <= limitTimeS`.
+ * Zwraca `-1`, jeśli brak takiego kursu.
+ */
+function findLatestTrip(
+  arrTimes: Int32Array,
+  timeOff: number,
+  sCount: number,
+  pos: number,
+  loInclusive: number,
+  tCount: number,
+  limitTimeS: number,
+): number {
+  if (loInclusive >= tCount) {
+    return -1;
+  }
+  const firstArr = arrTimes[timeOff + loInclusive * sCount + pos]!;
+  if (firstArr > limitTimeS) {
+    return -1;
+  }
+  let lo = loInclusive;
+  let hi = tCount - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >>> 1;
+    if (arrTimes[timeOff + mid * sCount + pos]! <= limitTimeS) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo;
+}
+
+const NEG_INF_TIME = -INF_TIME;
+
+/**
  * Czysta funkcja wyszukiwania połączeń algorytmem RAPTOR.
  * Zwraca zbiór Pareto-optymalnych połączeń w kryteriach `(arriveAtMs, transfers)`,
- * uporządkowany deterministycznie rosnąco po liczbie przesiadek (i malejąco po czasie przyjazdu).
+ * gdzie każde połączenie ma najpóźniejszy możliwy czas wyjścia (`>= query.departAtMs`)
+ * dla swojego czasu przyjazdu i liczby przesiadek.
+ * Wynik jest uporządkowany deterministycznie rosnąco po liczbie przesiadek
+ * (i malejąco po czasie przyjazdu).
  */
 export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJourney[] {
   const stopCount = graph.stopCount;
@@ -362,7 +401,8 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
     markedStops = nextMarked;
   }
 
-  // 4. Filtracja Pareto po (arriveAtMs, transfers) i rekonstrukcja odcinków
+  // 4. Filtracja Pareto po (arriveAtMs, transfers) oraz wsteczny przebieg RAPTOR
+  // wyznaczający najpóźniejsze możliwe wyjście dla każdej pary (arriveAt, transfers)
   const journeys: PlannerJourney[] = [];
   let minPrevArrival = INF_TIME;
 
@@ -374,26 +414,629 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
     }
     minPrevArrival = arrS;
 
-    const journey = reconstructJourney(
+    const latestJourney = findLatestDepartureJourney(
       graph,
       query,
       k,
-      targetStop,
-      tauRide,
-      boardReady0,
-      predPattern,
-      predLocalTrip,
-      predBoardPos,
-      predAlightPos,
-      accessWalkDistM,
-      accessWalkTimeS,
+      arrS,
+      departAtS,
+      accessStops,
+      egressStops,
       egressWalkDistM,
       egressWalkTimeS,
     );
-    journeys.push(journey);
+    if (latestJourney) {
+      journeys.push(latestJourney);
+    } else {
+      journeys.push(
+        reconstructJourney(
+          graph,
+          query,
+          k,
+          targetStop,
+          tauRide,
+          boardReady0,
+          predPattern,
+          predLocalTrip,
+          predBoardPos,
+          predAlightPos,
+          accessWalkDistM,
+          accessWalkTimeS,
+          egressWalkDistM,
+          egressWalkTimeS,
+        ),
+      );
+    }
   }
 
   return journeys;
+}
+
+/**
+ * Wsteczny przebieg RAPTOR dla ustalonego czasu przyjazdu `targetArrS` i dokładnie `rounds` przejazdów.
+ * Wyznacza połączenie o najpóźniejszym możliwym czasie wyjścia (`>= departAtS`),
+ * zachowując ten sam czas przyjazdu (`<= targetArrS`), liczbę przesiadek i wszystkie reguły przesiadek.
+ */
+function findLatestDepartureJourney(
+  graph: PlannerGraph,
+  query: PlannerQuery,
+  rounds: number,
+  targetArrS: number,
+  departAtS: number,
+  accessStops: readonly ResolvedAccessStop[],
+  egressStops: readonly ResolvedAccessStop[],
+  egressWalkDistM: Int32Array,
+  egressWalkTimeS: Int32Array,
+): PlannerJourney | null {
+  const stopCount = graph.stopCount;
+
+  const alightLimit: Int32Array[] = new Array(rounds + 1);
+  const tauBoard: Int32Array[] = new Array(rounds + 1);
+  const predPattern: Int32Array[] = new Array(rounds + 1);
+  const predLocalTrip: Int32Array[] = new Array(rounds + 1);
+  const predBoardPos: Int32Array[] = new Array(rounds + 1);
+  const predAlightPos: Int32Array[] = new Array(rounds + 1);
+
+  for (let r = 0; r <= rounds; r += 1) {
+    alightLimit[r] = new Int32Array(stopCount).fill(NEG_INF_TIME);
+    if (r >= 1) {
+      tauBoard[r] = new Int32Array(stopCount).fill(NEG_INF_TIME);
+      predPattern[r] = new Int32Array(stopCount).fill(-1);
+      predLocalTrip[r] = new Int32Array(stopCount).fill(-1);
+      predBoardPos[r] = new Int32Array(stopCount).fill(-1);
+      predAlightPos[r] = new Int32Array(stopCount).fill(-1);
+    }
+  }
+
+  const bestBoardDep = new Int32Array(stopCount).fill(NEG_INF_TIME);
+  const bestAlightLimit = new Int32Array(stopCount).fill(NEG_INF_TIME);
+
+  const alightLimit0 = alightLimit[0]!;
+  let markedStops: number[] = [];
+  for (let i = 0; i < egressStops.length; i += 1) {
+    const e = egressStops[i]!;
+    const limit = targetArrS - e.walkTimeS;
+    if (limit > alightLimit0[e.stopIdx]! && limit >= departAtS) {
+      alightLimit0[e.stopIdx] = limit;
+      bestAlightLimit[e.stopIdx] = limit;
+      markedStops.push(e.stopIdx);
+    }
+  }
+  markedStops.sort((a, b) => a - b);
+
+  const patternMaxPos = new Int32Array(graph.patternCount).fill(-1);
+  const improvedBoardFlag = new Int32Array(stopCount);
+  const markedNextFlag = new Int32Array(stopCount);
+
+  const {
+    stopPatternOffset,
+    stopPatternIdx,
+    stopPatternPos,
+    patternStopOffset,
+    patternStopCount,
+    patternStops,
+    patternCanBoard,
+    patternCanAlight,
+    patternTripCount,
+    patternTimeOffset,
+    arrTimes,
+    depTimes,
+    footpathOffset,
+    footpathTarget,
+    footpathWalkTimeS,
+  } = graph;
+
+  for (let r = 1; r <= rounds; r += 1) {
+    if (markedStops.length === 0) {
+      break;
+    }
+
+    const prevAlightLimit = alightLimit[r - 1]!;
+    const curTauBoard = tauBoard[r]!;
+    const curPredPattern = predPattern[r]!;
+    const curPredLocalTrip = predLocalTrip[r]!;
+    const curPredBoardPos = predBoardPos[r]!;
+    const curPredAlightPos = predAlightPos[r]!;
+
+    // 1. Zbierz wzorce z oznaczonych słupków wysiadania (najpóźniejsza pozycja w każdym wzorcu)
+    const queuedPatterns: number[] = [];
+    for (let i = 0; i < markedStops.length; i += 1) {
+      const s = markedStops[i]!;
+      const spStart = stopPatternOffset[s]!;
+      const spEnd = stopPatternOffset[s + 1]!;
+      for (let idx = spStart; idx < spEnd; idx += 1) {
+        const p = stopPatternIdx[idx]!;
+        const pos = stopPatternPos[idx]!;
+        if (patternCanAlight[patternStopOffset[p]! + pos] !== 1) {
+          continue;
+        }
+        const prevPos = patternMaxPos[p]!;
+        if (prevPos === -1) {
+          patternMaxPos[p] = pos;
+          queuedPatterns.push(p);
+        } else if (pos > prevPos) {
+          patternMaxPos[p] = pos;
+        }
+      }
+    }
+
+    queuedPatterns.sort((a, b) => a - b);
+
+    // 2. Skanowanie wzorców wstecz w rundzie r
+    const improvedBoardStops: number[] = [];
+
+    for (let qi = 0; qi < queuedPatterns.length; qi += 1) {
+      const p = queuedPatterns[qi]!;
+      const endPos = patternMaxPos[p]!;
+      patternMaxPos[p] = -1;
+
+      const stopOff = patternStopOffset[p]!;
+      const sCount = patternStopCount[p]!;
+      const tCount = patternTripCount[p]!;
+      const timeOff = patternTimeOffset[p]!;
+
+      let activeTrip = -1;
+      let alightPos = -1;
+
+      for (let pos = endPos; pos >= 0; pos -= 1) {
+        const s = patternStops[stopOff + pos]!;
+
+        // Krok A: wsiadanie do aktywnego kursu (wyjście z pojazdu w czasie wstecznym)
+        if (activeTrip !== -1 && patternCanBoard[stopOff + pos] === 1) {
+          const dep = depTimes[timeOff + activeTrip * sCount + pos]!;
+          if (dep > bestBoardDep[s]! && dep >= departAtS) {
+            curTauBoard[s] = dep;
+            bestBoardDep[s] = dep;
+            curPredPattern[s] = p;
+            curPredLocalTrip[s] = activeTrip;
+            curPredBoardPos[s] = pos;
+            curPredAlightPos[s] = alightPos;
+
+            if (improvedBoardFlag[s] !== r) {
+              improvedBoardFlag[s] = r;
+              improvedBoardStops.push(s);
+            }
+          }
+        }
+
+        // Krok B: wysiadanie na podstawie limitów z POPRZEDNIEJ rundy wstecznej (r - 1)
+        if (patternCanAlight[stopOff + pos] === 1) {
+          const limit = prevAlightLimit[s]!;
+          if (limit > NEG_INF_TIME) {
+            if (activeTrip === -1) {
+              const found = findLatestTrip(arrTimes, timeOff, sCount, pos, 0, tCount, limit);
+              if (found !== -1) {
+                activeTrip = found;
+                alightPos = pos;
+              }
+            } else if (limit >= arrTimes[timeOff + activeTrip * sCount + pos]!) {
+              const later = findLatestTrip(
+                arrTimes,
+                timeOff,
+                sCount,
+                pos,
+                activeTrip + 1,
+                tCount,
+                limit,
+              );
+              if (later !== -1) {
+                activeTrip = later;
+                alightPos = pos;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Przesiadki wstecz po rundzie r (bez łączenia przejść pieszych w łańcuch)
+    if (r === rounds || improvedBoardStops.length === 0) {
+      break;
+    }
+
+    improvedBoardStops.sort((a, b) => a - b);
+
+    const curAlightLimit = alightLimit[r]!;
+    const nextMarked: number[] = [];
+
+    for (let i = 0; i < improvedBoardStops.length; i += 1) {
+      const u = improvedBoardStops[i]!;
+      const depU = curTauBoard[u]!;
+
+      // Przesiadka na tym samym słupku: -60 s
+      const sameLimit = depU - MIN_TRANSFER_TIME_S;
+      if (sameLimit > bestAlightLimit[u]! && sameLimit >= departAtS) {
+        curAlightLimit[u] = sameLimit;
+        bestAlightLimit[u] = sameLimit;
+        if (markedNextFlag[u] !== r) {
+          markedNextFlag[u] = r;
+          nextMarked.push(u);
+        }
+      }
+
+      // Przesiadka z innego słupka (<= 300 m, footpaths są symetryczne): -60 s - czas dojścia
+      const fpStart = footpathOffset[u]!;
+      const fpEnd = footpathOffset[u + 1]!;
+      for (let fp = fpStart; fp < fpEnd; fp += 1) {
+        const v = footpathTarget[fp]!;
+        const walkTime = footpathWalkTimeS[fp]!;
+        const footLimit = depU - MIN_TRANSFER_TIME_S - walkTime;
+        if (footLimit > bestAlightLimit[v]! && footLimit >= departAtS) {
+          curAlightLimit[v] = footLimit;
+          bestAlightLimit[v] = footLimit;
+          if (markedNextFlag[v] !== r) {
+            markedNextFlag[v] = r;
+            nextMarked.push(v);
+          }
+        }
+      }
+    }
+
+    nextMarked.sort((a, b) => a - b);
+    markedStops = nextMarked;
+  }
+
+  // Wybierz słupek startowy dający najpóźniejszy moment wyjścia z miejsca startu
+  // (przy remisie: najkrótsze dojście piesze, deterministycznie po stopIdx)
+  let bestStartStop = -1;
+  let bestOriginDep = NEG_INF_TIME;
+  let bestStartWalkDist = Number.POSITIVE_INFINITY;
+  let bestStartWalkTime = Number.POSITIVE_INFINITY;
+
+  const firstRideBoard = tauBoard[rounds]!;
+  for (let i = 0; i < accessStops.length; i += 1) {
+    const a = accessStops[i]!;
+    const dep = firstRideBoard[a.stopIdx]!;
+    if (dep <= NEG_INF_TIME) {
+      continue;
+    }
+    const originDep = dep - a.walkTimeS;
+    if (originDep < departAtS) {
+      continue;
+    }
+    if (
+      originDep > bestOriginDep ||
+      (originDep === bestOriginDep &&
+        (a.walkDistanceM < bestStartWalkDist ||
+          (a.walkDistanceM === bestStartWalkDist && a.walkTimeS < bestStartWalkTime)))
+    ) {
+      bestOriginDep = originDep;
+      bestStartStop = a.stopIdx;
+      bestStartWalkDist = a.walkDistanceM;
+      bestStartWalkTime = a.walkTimeS;
+    }
+  }
+
+  if (bestStartStop === -1) {
+    return null;
+  }
+
+  return reconstructReverseJourney(
+    graph,
+    query,
+    rounds,
+    targetArrS,
+    bestStartStop,
+    bestStartWalkDist,
+    bestStartWalkTime,
+    tauBoard,
+    predPattern,
+    predLocalTrip,
+    predBoardPos,
+    predAlightPos,
+    egressWalkDistM,
+    egressWalkTimeS,
+  );
+}
+
+/**
+ * Dla danego przejazdu z rekonstrukcji wstecznej (wzorzec `p`, kurs `localTrip`, wsiadanie `bPos`)
+ * wybiera pozycję wysiadania `pos > bPos` (z `canAlight = 1`) osiągającą cel (dla `round === 1`)
+ * lub przesiadkę na kolejny przejazd (dla `round > 1`) przy najkrótszym marszu.
+ */
+function pickBestAlightingPosition(
+  graph: PlannerGraph,
+  round: number,
+  patternIdx: number,
+  localTrip: number,
+  boardPos: number,
+  origAlightPos: number,
+  targetArrS: number,
+  nextTauBoard: Int32Array | null,
+  egressWalkDistM: Int32Array,
+  egressWalkTimeS: Int32Array,
+): { alightPos: number; nextStopIdx: number; walkDistM: number; walkTimeS: number } {
+  const {
+    patternStopOffset,
+    patternStopCount,
+    patternStops,
+    patternCanAlight,
+    patternTimeOffset,
+    arrTimes,
+    footpathOffset,
+    footpathTarget,
+    footpathWalkDistM,
+    footpathWalkTimeS,
+  } = graph;
+
+  const stopOff = patternStopOffset[patternIdx]!;
+  const sCount = patternStopCount[patternIdx]!;
+  const tripBase = patternTimeOffset[patternIdx]! + localTrip * sCount;
+
+  let bestPos = origAlightPos;
+  let bestNextStop = patternStops[stopOff + origAlightPos]!;
+  let bestTotalArr = Number.POSITIVE_INFINITY;
+  let bestWalkDist = Number.POSITIVE_INFINITY;
+  let bestWalkTime = Number.POSITIVE_INFINITY;
+
+  for (let pos = boardPos + 1; pos < sCount; pos += 1) {
+    if (patternCanAlight[stopOff + pos] !== 1) {
+      continue;
+    }
+    const s = patternStops[stopOff + pos]!;
+    const arr = arrTimes[tripBase + pos]!;
+
+    if (round === 1) {
+      const egTime = egressWalkTimeS[s]!;
+      if (egTime < 0) {
+        continue;
+      }
+      const totalArr = arr + egTime;
+      if (totalArr > targetArrS) {
+        continue;
+      }
+      const egDist = egressWalkDistM[s]!;
+      if (
+        totalArr < bestTotalArr ||
+        (totalArr === bestTotalArr &&
+          (egDist < bestWalkDist || (egDist === bestWalkDist && egTime < bestWalkTime)))
+      ) {
+        bestPos = pos;
+        bestNextStop = s;
+        bestTotalArr = totalArr;
+        bestWalkDist = egDist;
+        bestWalkTime = egTime;
+      }
+    } else {
+      const nextDepSame = nextTauBoard![s]!;
+      if (nextDepSame > NEG_INF_TIME && arr + MIN_TRANSFER_TIME_S <= nextDepSame) {
+        if (0 < bestWalkDist) {
+          bestPos = pos;
+          bestNextStop = s;
+          bestWalkDist = 0;
+          bestWalkTime = 0;
+        }
+        continue;
+      }
+
+      let posBestDist = Number.POSITIVE_INFINITY;
+      let posBestTime = Number.POSITIVE_INFINITY;
+      let posBestNext = -1;
+
+      const fpStart = footpathOffset[s]!;
+      const fpEnd = footpathOffset[s + 1]!;
+      for (let fp = fpStart; fp < fpEnd; fp += 1) {
+        const v = footpathTarget[fp]!;
+        const nextDepV = nextTauBoard![v]!;
+        if (nextDepV <= NEG_INF_TIME) {
+          continue;
+        }
+        const fpTime = footpathWalkTimeS[fp]!;
+        if (arr + MIN_TRANSFER_TIME_S + fpTime > nextDepV) {
+          continue;
+        }
+        const fpDist = footpathWalkDistM[fp]!;
+        if (fpDist < posBestDist || (fpDist === posBestDist && fpTime < posBestTime)) {
+          posBestDist = fpDist;
+          posBestTime = fpTime;
+          posBestNext = v;
+        }
+      }
+
+      if (
+        posBestNext !== -1 &&
+        (posBestDist < bestWalkDist || (posBestDist === bestWalkDist && posBestTime < bestWalkTime))
+      ) {
+        bestPos = pos;
+        bestNextStop = posBestNext;
+        bestWalkDist = posBestDist;
+        bestWalkTime = posBestTime;
+      }
+    }
+  }
+
+  return {
+    alightPos: bestPos,
+    nextStopIdx: bestNextStop,
+    walkDistM: bestWalkDist,
+    walkTimeS: bestWalkTime,
+  };
+}
+
+function reconstructReverseJourney(
+  graph: PlannerGraph,
+  query: PlannerQuery,
+  rounds: number,
+  targetArrS: number,
+  startStop: number,
+  startWalkDistM: number,
+  startWalkTimeS: number,
+  tauBoard: Int32Array[],
+  predPattern: Int32Array[],
+  predLocalTrip: Int32Array[],
+  predBoardPos: Int32Array[],
+  predAlightPos: Int32Array[],
+  egressWalkDistM: Int32Array,
+  egressWalkTimeS: Int32Array,
+): PlannerJourney {
+  const {
+    originMs,
+    stopIds,
+    stopNames,
+    stopGroupIds,
+    stopLats,
+    stopLons,
+    patternStopOffset,
+    patternStopCount,
+    patternStops,
+    patternTripOffset,
+    patternTripGlobalIdx,
+    patternTimeOffset,
+    arrTimes,
+    depTimes,
+    stopSequences,
+    tripId,
+    tripServiceDate,
+    tripRouteIdx,
+    tripHeadsign,
+    tripShapeId,
+    routeId,
+    routeShortName,
+    routeMode,
+    routeColor,
+  } = graph;
+
+  const legs: PlannerLeg[] = [];
+  let curStop = startStop;
+
+  if (query.from.type === 'point' && (startWalkDistM > 0 || startWalkTimeS > 0)) {
+    const firstRideDepS = tauBoard[rounds]![startStop]!;
+    const accessLeg: PlannerWalkLeg = {
+      kind: 'walk',
+      fromStopId: null,
+      toStopId: stopIds[startStop]!,
+      fromLat: query.from.lat,
+      fromLon: query.from.lon,
+      toLat: stopLats[startStop]!,
+      toLon: stopLons[startStop]!,
+      departAtMs: originMs + (firstRideDepS - startWalkTimeS) * 1000,
+      arriveAtMs: originMs + firstRideDepS * 1000,
+      distanceM: startWalkDistM,
+      durationS: startWalkTimeS,
+    };
+    legs.push(accessLeg);
+  }
+
+  for (let r = rounds; r >= 1; r -= 1) {
+    const p = predPattern[r]![curStop]!;
+    const localTrip = predLocalTrip[r]![curStop]!;
+    const bPos = predBoardPos[r]![curStop]!;
+    const origAlightPos = predAlightPos[r]![curStop]!;
+
+    const picked = pickBestAlightingPosition(
+      graph,
+      r,
+      p,
+      localTrip,
+      bPos,
+      origAlightPos,
+      targetArrS,
+      r > 1 ? tauBoard[r - 1]! : null,
+      egressWalkDistM,
+      egressWalkTimeS,
+    );
+    const aPos = picked.alightPos;
+
+    const stopOff = patternStopOffset[p]!;
+    const sCount = patternStopCount[p]!;
+    const timeOff = patternTimeOffset[p]!;
+    const tripBase = timeOff + localTrip * sCount;
+    const globalTrip = patternTripGlobalIdx[patternTripOffset[p]! + localTrip]!;
+    const rIdx = tripRouteIdx[globalTrip]!;
+
+    const visits: PlannerStopVisit[] = [];
+    for (let pos = bPos; pos <= aPos; pos += 1) {
+      const sIdx = patternStops[stopOff + pos]!;
+      visits.push({
+        stopId: stopIds[sIdx]!,
+        stopGroupId: stopGroupIds[sIdx]!,
+        stopName: stopNames[sIdx]!,
+        lat: stopLats[sIdx]!,
+        lon: stopLons[sIdx]!,
+        stopSequence: stopSequences[tripBase + pos]!,
+        arrivalAtMs: originMs + arrTimes[tripBase + pos]! * 1000,
+        departureAtMs: originMs + depTimes[tripBase + pos]! * 1000,
+      });
+    }
+
+    const boardStopIdx = patternStops[stopOff + bPos]!;
+    const alightStopIdx = patternStops[stopOff + aPos]!;
+    const rideDepS = depTimes[tripBase + bPos]!;
+    const rideArrS = arrTimes[tripBase + aPos]!;
+
+    const rideLeg: PlannerRideLeg = {
+      kind: 'ride',
+      tripId: tripId[globalTrip]!,
+      serviceDate: tripServiceDate[globalTrip]!,
+      routeId: routeId[rIdx]!,
+      line: routeShortName[rIdx]!,
+      mode: routeMode[rIdx]!,
+      headsign: tripHeadsign[globalTrip]!,
+      color: routeColor[rIdx]!,
+      shapeId: tripShapeId[globalTrip]!,
+      fromStopId: stopIds[boardStopIdx]!,
+      toStopId: stopIds[alightStopIdx]!,
+      departAtMs: originMs + rideDepS * 1000,
+      arriveAtMs: originMs + rideArrS * 1000,
+      stops: visits,
+    };
+    legs.push(rideLeg);
+
+    if (r > 1) {
+      const nextStopIdx = picked.nextStopIdx;
+      if (nextStopIdx !== alightStopIdx) {
+        const transferLeg: PlannerWalkLeg = {
+          kind: 'walk',
+          fromStopId: stopIds[alightStopIdx]!,
+          toStopId: stopIds[nextStopIdx]!,
+          fromLat: stopLats[alightStopIdx]!,
+          fromLon: stopLons[alightStopIdx]!,
+          toLat: stopLats[nextStopIdx]!,
+          toLon: stopLons[nextStopIdx]!,
+          departAtMs: originMs + rideArrS * 1000,
+          arriveAtMs: originMs + (rideArrS + picked.walkTimeS) * 1000,
+          distanceM: picked.walkDistM,
+          durationS: picked.walkTimeS,
+        };
+        legs.push(transferLeg);
+      }
+      curStop = nextStopIdx;
+    } else if (query.to.type === 'point' && (picked.walkDistM > 0 || picked.walkTimeS > 0)) {
+      const egressLeg: PlannerWalkLeg = {
+        kind: 'walk',
+        fromStopId: stopIds[alightStopIdx]!,
+        toStopId: null,
+        fromLat: stopLats[alightStopIdx]!,
+        fromLon: stopLons[alightStopIdx]!,
+        toLat: query.to.lat,
+        toLon: query.to.lon,
+        departAtMs: originMs + rideArrS * 1000,
+        arriveAtMs: originMs + (rideArrS + picked.walkTimeS) * 1000,
+        distanceM: picked.walkDistM,
+        durationS: picked.walkTimeS,
+      };
+      legs.push(egressLeg);
+    }
+  }
+
+  const departAtMs = legs[0]!.departAtMs;
+  const arriveAtMs = legs[legs.length - 1]!.arriveAtMs;
+  let walkM = 0;
+  for (let i = 0; i < legs.length; i += 1) {
+    const leg = legs[i]!;
+    if (leg.kind === 'walk') {
+      walkM += leg.distanceM;
+    }
+  }
+
+  return {
+    departAtMs,
+    arriveAtMs,
+    durationS: Math.round((arriveAtMs - departAtMs) / 1000),
+    transfers: rounds - 1,
+    walkM,
+    legs,
+  };
 }
 
 /**

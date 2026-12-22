@@ -41,7 +41,7 @@ function createRng(seed: number): () => number {
 function exhaustiveOracle(
   network: RawPlannerNetwork,
   query: PlannerQuery,
-): Array<{ transfers: number; arriveAtMs: number }> {
+): Array<{ transfers: number; arriveAtMs: number; departAtMs: number }> {
   const maxTransfers = Math.max(0, Math.min(MAX_TRANSFERS, query.maxTransfers ?? MAX_TRANSFERS));
   const maxRounds = maxTransfers + 1;
   const departAtS = Math.ceil((query.departAtMs - network.originMs) / 1000);
@@ -110,13 +110,81 @@ function exhaustiveOracle(
       stopTimes: t.stopTimes.slice().sort((a, b) => a.stopSequence - b.stopSequence),
     }));
 
+  // Niezależny wyczerpujący przebieg wsteczny: najpóźniejszy czas wyjścia (>= departAtS)
+  // osiągający cel w <= targetArrS w dokładnie `rounds` przejazdach.
+  const findExhaustiveLatestDepartureS = (rounds: number, targetArrS: number): number => {
+    let alightLimit = new Map<string, number>();
+    for (const [stopId, egWalkS] of egress) {
+      alightLimit.set(stopId, targetArrS - egWalkS);
+    }
+
+    for (let r = 1; r <= rounds; r += 1) {
+      const boardDep = new Map<string, number>();
+      for (const trip of sortedTrips) {
+        const sts = trip.stopTimes;
+        const len = sts.length;
+        for (let b = 0; b < len - 1; b += 1) {
+          const stB = sts[b]!;
+          if (stB.pickupType === 1) {
+            continue;
+          }
+          for (let a = b + 1; a < len; a += 1) {
+            const stA = sts[a]!;
+            if (stA.dropOffType === 1) {
+              continue;
+            }
+            const lim = alightLimit.get(stA.stopId);
+            if (lim === undefined || stA.arrivalTimeS > lim) {
+              continue;
+            }
+            const prev = boardDep.get(stB.stopId) ?? -INF;
+            if (stB.departureTimeS > prev) {
+              boardDep.set(stB.stopId, stB.departureTimeS);
+            }
+          }
+        }
+      }
+
+      if (r === rounds) {
+        let bestOriginDep = -INF;
+        for (const [stopId, accWalkS] of access) {
+          const dep = boardDep.get(stopId);
+          if (dep !== undefined) {
+            const originDep = dep - accWalkS;
+            if (originDep >= departAtS && originDep > bestOriginDep) {
+              bestOriginDep = originDep;
+            }
+          }
+        }
+        return bestOriginDep;
+      }
+
+      const nextAlightLimit = new Map<string, number>();
+      for (const [stopId, dep] of boardDep) {
+        const sameLim = dep - MIN_TRANSFER_TIME_S;
+        if (sameLim > (nextAlightLimit.get(stopId) ?? -INF)) {
+          nextAlightLimit.set(stopId, sameLim);
+        }
+        for (const fp of footpaths.get(stopId) ?? []) {
+          const footLim = dep - MIN_TRANSFER_TIME_S - fp.walkS;
+          if (footLim > (nextAlightLimit.get(fp.to) ?? -INF)) {
+            nextAlightLimit.set(fp.to, footLim);
+          }
+        }
+      }
+      alightLimit = nextAlightLimit;
+    }
+
+    return -INF;
+  };
+
   // ready[stopId] = najwcześniejszy czas gotowości do wsiadania przed rundą k
   let ready = new Map<string, number>();
   for (const [stopId, walkS] of access) {
     ready.set(stopId, departAtS + walkS);
   }
 
-  const results: Array<{ transfers: number; arriveAtMs: number }> = [];
+  const results: Array<{ transfers: number; arriveAtMs: number; departAtMs: number }> = [];
   let bestOverallTarget = INF;
 
   for (let round = 1; round <= maxRounds; round += 1) {
@@ -159,9 +227,11 @@ function exhaustiveOracle(
 
     if (roundBestTarget < bestOverallTarget) {
       bestOverallTarget = roundBestTarget;
+      const latestDepS = findExhaustiveLatestDepartureS(round, roundBestTarget);
       results.push({
         transfers: round - 1,
         arriveAtMs: network.originMs + roundBestTarget * 1000,
+        departAtMs: network.originMs + latestDepS * 1000,
       });
     }
 
@@ -608,6 +678,7 @@ describe('RAPTOR planner — mini-GTFS (Gotowe, gdy)', () => {
       const actualSummary = actual.map((j) => ({
         transfers: j.transfers,
         arriveAtMs: j.arriveAtMs,
+        departAtMs: j.departAtMs,
       }));
       expect(actualSummary).toEqual(expected);
 
@@ -1135,9 +1206,13 @@ describe('RAPTOR planner — reguły brzegowe i pułapki', () => {
         assertJourneysConsistent(net, query, actual);
 
         const expected = exhaustiveOracle(net, query);
-        expect(actual.map((j) => ({ transfers: j.transfers, arriveAtMs: j.arriveAtMs }))).toEqual(
-          expected,
-        );
+        expect(
+          actual.map((j) => ({
+            transfers: j.transfers,
+            arriveAtMs: j.arriveAtMs,
+            departAtMs: j.departAtMs,
+          })),
+        ).toEqual(expected);
 
         totalQueries += 1;
         if (actual.length > 0) {
@@ -1312,6 +1387,91 @@ describe('RAPTOR planner — reguły brzegowe i pułapki', () => {
     if (j.legs[1]!.kind === 'ride') {
       expect(j.legs[1]!.fromStopId).toBe('S_ALIGHT');
       expect(j.legs[1]!.stops.map((s) => s.stopId)).toEqual(['S_ALIGHT', 'S_END']);
+    }
+  });
+
+  it('T25: wybiera najpóźniejsze wyjście z punktu (z uwzględnieniem dojścia pieszego) i respektuje bufor 60 s na przesiadce', () => {
+    // Punkt startu leży ~50 m od S_NEAR (walk ~55 s) i ~400 m od S_FAR (walk ~434 s).
+    // Kurs F1 z S_NEAR: 08:02 -> B 08:12 (wyjście z punktu ~08:01:05)
+    // Kurs F2 z S_NEAR: 08:15 -> B 08:25 (wyjście z punktu ~08:14:05) — zostawia 60 s zapasu na M1 (08:26)!
+    // Kurs F3 z S_NEAR: 08:16 -> B 08:25:01 (wyjście ~08:15:05) — zostawia tylko 59 s na M1 -> NIE WOLNO wybrać!
+    // Kurs F_FAR z S_FAR: 08:18 -> B 08:25 (wyjście ~08:10:46 < 08:14:05, mimo późniejszego odjazdu pojazdu!)
+    const stops: RawPlannerStop[] = [
+      { stopId: 'S_NEAR', stopName: 'Bliski', stopGroupId: 'GN', lat: 52.40045, lon: 16.9 },
+      { stopId: 'S_FAR', stopName: 'Daleki', stopGroupId: 'GF', lat: 52.4036, lon: 16.9 },
+      { stopId: 'B', stopName: 'Węzeł', stopGroupId: 'GB', lat: 52.415, lon: 16.9 },
+      { stopId: 'C', stopName: 'Cel', stopGroupId: 'GC', lat: 52.43, lon: 16.9 },
+    ];
+    const routes: RawPlannerRoute[] = [
+      { routeId: 'RF', shortName: '10', mode: 'bus', color: '003594' },
+      { routeId: 'RM', shortName: '20', mode: 'tram', color: 'D0006F' },
+    ];
+
+    const makeTrip = (
+      id: string,
+      routeId: string,
+      from: string,
+      to: string,
+      depS: number,
+      arrS: number,
+    ): RawPlannerTrip => ({
+      tripId: id,
+      serviceDate: '20261216',
+      routeId,
+      headsign: to,
+      shapeId: null,
+      stopTimes: [
+        {
+          stopId: from,
+          stopSequence: 0,
+          arrivalTimeS: depS,
+          departureTimeS: depS,
+          pickupType: 0,
+          dropOffType: 0,
+        },
+        {
+          stopId: to,
+          stopSequence: 1,
+          arrivalTimeS: arrS,
+          departureTimeS: arrS,
+          pickupType: 1,
+          dropOffType: 0,
+        },
+      ],
+    });
+
+    const net = makeSyntheticNetwork(stops, routes, [
+      makeTrip('F1', 'RF', 'S_NEAR', 'B', 8 * 3600 + 2 * 60, 8 * 3600 + 12 * 60),
+      makeTrip('F2_OPT', 'RF', 'S_NEAR', 'B', 8 * 3600 + 15 * 60, 8 * 3600 + 25 * 60),
+      makeTrip('F3_TOO_TIGHT', 'RF', 'S_NEAR', 'B', 8 * 3600 + 16 * 60, 8 * 3600 + 25 * 60 + 1),
+      makeTrip('F_FAR', 'RF', 'S_FAR', 'B', 8 * 3600 + 18 * 60, 8 * 3600 + 25 * 60),
+      makeTrip('M1', 'RM', 'B', 'C', 8 * 3600 + 26 * 60, 8 * 3600 + 40 * 60),
+    ]);
+
+    const g = buildPlannerGraph(net);
+    const query: PlannerQuery = {
+      from: { type: 'point', lat: 52.4, lon: 16.9 },
+      to: { type: 'stop', stopId: 'C' },
+      departAtMs: net.originMs + 8 * 3600 * 1000,
+    };
+
+    const journeys = planRoutes(g, query);
+    assertJourneysConsistent(net, query, journeys);
+
+    const expected = exhaustiveOracle(net, query);
+    expect(
+      journeys.map((j) => ({
+        transfers: j.transfers,
+        arriveAtMs: j.arriveAtMs,
+        departAtMs: j.departAtMs,
+      })),
+    ).toEqual(expected);
+
+    expect(journeys).toHaveLength(1);
+    const ride1 = journeys[0]!.legs[1]!;
+    expect(ride1.kind).toBe('ride');
+    if (ride1.kind === 'ride') {
+      expect(ride1.tripId).toBe('F2_OPT');
     }
   });
 });

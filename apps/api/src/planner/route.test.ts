@@ -773,4 +773,183 @@ describe('planner route (POST /v1/plan)', () => {
     expect(resFar.statusCode).toBe(200);
     expect(PlanResponseSchema.parse(resFar.json()).journeys).toEqual([]);
   });
+
+  it('T25: returns latest possible departure when dense feeder meets rare main line (>12 feeder trips)', async () => {
+    // Gęsta linia dowozowa F1 z A do B: 20 kursów co 5 min od 11:00 do 12:35 (czas przejazdu 10 min)
+    // oraz jeden późniejszy kurs o 14:40 -> 14:50.
+    // Rzadka linia główna M1 z B do C: 13:00 -> 13:30 oraz 15:00 -> 15:30.
+    // Zapytanie o 11:00 musi zwrócić wyjście 12:35 (nie 11:00 ani 11:55) dla przyjazdu 13:30
+    // oraz drugie połączenie 14:40 -> 15:30 (bez utknięcia w 12 iteracjach).
+    const tripsLines = [
+      'route_id,service_id,trip_id,trip_headsign,direction_id,shape_id,wheelchair_accessible,brigade',
+    ];
+    const stopTimesLines = [
+      'trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,pickup_type,drop_off_type',
+    ];
+
+    const fmtTime = (totalMin: number): string => {
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
+    };
+
+    // 20 kursów dowozowych 11:00, 11:05, ..., 12:35 (A -> B, 10 min)
+    for (let i = 0; i < 20; i += 1) {
+      const depMin = 11 * 60 + i * 5;
+      const arrMin = depMin + 10;
+      const tid = `F_${i}`;
+      tripsLines.push(`RF,SVC1,${tid},Węzeł B,0,,1,1`);
+      stopTimesLines.push(`${tid},${fmtTime(depMin)},${fmtTime(depMin)},SA,0,,0,0`);
+      stopTimesLines.push(`${tid},${fmtTime(arrMin)},${fmtTime(arrMin)},SB,1,,1,0`);
+    }
+    // Dodatkowy kurs dowozowy na drugą falę: 14:40 -> 14:50
+    tripsLines.push('RF,SVC1,F_LATE,Węzeł B,0,,1,1');
+    stopTimesLines.push('F_LATE,14:40:00,14:40:00,SA,0,,0,0');
+    stopTimesLines.push('F_LATE,14:50:00,14:50:00,SB,1,,1,0');
+
+    // Dwa rzadkie kursy główne B -> C: 13:00 -> 13:30 i 15:00 -> 15:30
+    tripsLines.push('RM,SVC1,M_1,Cel C,0,,1,1');
+    stopTimesLines.push('M_1,13:00:00,13:00:00,SB,0,,0,0');
+    stopTimesLines.push('M_1,13:30:00,13:30:00,SC,1,,1,0');
+
+    tripsLines.push('RM,SVC1,M_2,Cel C,0,,1,1');
+    stopTimesLines.push('M_2,15:00:00,15:00:00,SB,0,,0,0');
+    stopTimesLines.push('M_2,15:30:00,15:30:00,SC,1,,1,0');
+
+    const entries: Record<string, string> = {
+      'agency.txt':
+        'agency_id,agency_name,agency_url,agency_timezone\n1,ZTM,https://ztm.poznan.pl,Europe/Warsaw\n',
+      'calendar.txt':
+        'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nSVC1,1,1,1,1,1,1,1,20261215,20261223\n',
+      'stops.txt': [
+        'stop_id,stop_code,stop_name,stop_lat,stop_lon,zone_id',
+        'SA,A1,Start A,52.4000,16.9000,A',
+        'SB,B1,Węzeł B,52.4200,16.9000,A',
+        'SC,C1,Cel C,52.4400,16.9000,A',
+      ].join('\n'),
+      'routes.txt': [
+        'route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_color,route_text_color',
+        'RF,1,101,Dowozowa,,3,0066CC,FFFFFF',
+        'RM,1,201,Główna,,3,CC0000,FFFFFF',
+      ].join('\n'),
+      'trips.txt': tripsLines.join('\n'),
+      'stop_times.txt': stopTimesLines.join('\n'),
+    };
+
+    const { app, groupByStopId } = await setupAppFromEntries(entries);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/plan',
+      payload: {
+        from: { type: 'stop', stopGroupId: groupByStopId('SA') },
+        to: { type: 'stop', stopGroupId: groupByStopId('SC') },
+        departAt: '2026-12-16T11:00:00+01:00',
+      },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = PlanResponseSchema.parse(res.json());
+    expect(body.journeys).toHaveLength(2);
+    expect(body.journeys[0]!.departAt).toBe('2026-12-16T12:35:00+01:00');
+    expect(body.journeys[0]!.arriveAt).toBe('2026-12-16T13:30:00+01:00');
+    expect(body.journeys[0]!.transfers).toBe(1);
+
+    expect(body.journeys[1]!.departAt).toBe('2026-12-16T14:40:00+01:00');
+    expect(body.journeys[1]!.arriveAt).toBe('2026-12-16T15:30:00+01:00');
+    expect(body.journeys[1]!.transfers).toBe(1);
+  });
+
+  it('T25: deduplicates and preserves up to 5 non-dominated journeys with unique repeatable IDs when multiple early feeders converge', async () => {
+    // 15 kursów dowozowych co 5 min (08:00..09:10) i 5 kursów głównych co 20 min (08:30..09:50)
+    // oraz 1 późniejszy kurs bezpośredni 09:05 -> 09:40.
+    // Wynik musi mieć dokładnie 5 nie-zdominowanych połączeń o różnych, najpóźniejszych odjazdach
+    // i unikalnych, powtarzalnych ID.
+    const tripsLines = [
+      'route_id,service_id,trip_id,trip_headsign,direction_id,shape_id,wheelchair_accessible,brigade',
+    ];
+    const stopTimesLines = [
+      'trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,pickup_type,drop_off_type',
+    ];
+    const fmtTime = (totalMin: number): string => {
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
+    };
+
+    for (let i = 0; i < 15; i += 1) {
+      const depMin = 8 * 60 + i * 5;
+      const arrMin = depMin + 10;
+      tripsLines.push(`RF,SVC1,FD_${i},B,0,,1,1`);
+      stopTimesLines.push(`FD_${i},${fmtTime(depMin)},${fmtTime(depMin)},SA,0,,0,0`);
+      stopTimesLines.push(`FD_${i},${fmtTime(arrMin)},${fmtTime(arrMin)},SB,1,,1,0`);
+    }
+    tripsLines.push('RF,SVC1,FD_LATE,B,0,,1,1');
+    stopTimesLines.push('FD_LATE,09:35:00,09:35:00,SA,0,,0,0');
+    stopTimesLines.push('FD_LATE,09:45:00,09:45:00,SB,1,,1,0');
+    for (let i = 0; i < 5; i += 1) {
+      const depMin = 8 * 60 + 30 + i * 20;
+      const arrMin = depMin + 30;
+      tripsLines.push(`RM,SVC1,MN_${i},C,0,,1,1`);
+      stopTimesLines.push(`MN_${i},${fmtTime(depMin)},${fmtTime(depMin)},SB,0,,0,0`);
+      stopTimesLines.push(`MN_${i},${fmtTime(arrMin)},${fmtTime(arrMin)},SC,1,,1,0`);
+    }
+    tripsLines.push('RD,SVC1,DIR_1,C,0,,1,1');
+    stopTimesLines.push('DIR_1,09:05:00,09:05:00,SA,0,,0,0');
+    stopTimesLines.push('DIR_1,09:40:00,09:40:00,SC,1,,1,0');
+
+    const entries: Record<string, string> = {
+      'agency.txt':
+        'agency_id,agency_name,agency_url,agency_timezone\n1,ZTM,https://ztm.poznan.pl,Europe/Warsaw\n',
+      'calendar.txt':
+        'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nSVC1,1,1,1,1,1,1,1,20261215,20261223\n',
+      'stops.txt': [
+        'stop_id,stop_code,stop_name,stop_lat,stop_lon,zone_id',
+        'SA,A1,Start A,52.4000,16.9000,A',
+        'SB,B1,Węzeł B,52.4200,16.9000,A',
+        'SC,C1,Cel C,52.4400,16.9000,A',
+      ].join('\n'),
+      'routes.txt': [
+        'route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_color,route_text_color',
+        'RF,1,101,Dowozowa,,3,0066CC,FFFFFF',
+        'RM,1,201,Główna,,3,CC0000,FFFFFF',
+        'RD,1,301,Bezpośrednia,,0,009900,FFFFFF',
+      ].join('\n'),
+      'trips.txt': tripsLines.join('\n'),
+      'stop_times.txt': stopTimesLines.join('\n'),
+    };
+
+    const { app, groupByStopId } = await setupAppFromEntries(entries);
+    const payload = {
+      from: { type: 'stop' as const, stopGroupId: groupByStopId('SA') },
+      to: { type: 'stop' as const, stopGroupId: groupByStopId('SC') },
+      departAt: '2026-12-16T08:00:00+01:00',
+    };
+
+    const res1 = await app.inject({ method: 'POST', url: '/v1/plan', payload });
+    const res2 = await app.inject({ method: 'POST', url: '/v1/plan', payload });
+    expect(res1.statusCode).toBe(200);
+    const body1 = PlanResponseSchema.parse(res1.json());
+    const body2 = PlanResponseSchema.parse(res2.json());
+
+    expect(body1.journeys).toHaveLength(5);
+    expect(body1.journeys.map((j) => j.id)).toEqual(body2.journeys.map((j) => j.id));
+    expect(new Set(body1.journeys.map((j) => j.id)).size).toBe(5);
+
+    // Oczekiwane najpóźniejsze wyjścia:
+    // MN_0 (08:30 -> 09:00): najpóźniejszy FD to 08:15 (arr B 08:25, +5 min >= 60 s)
+    // MN_1 (08:50 -> 09:20): najpóźniejszy FD to 08:35 (arr B 08:45)
+    // MN_2 (09:10 -> 09:40): ZDOMINOWANY przez DIR_1 (09:05 -> 09:40, 0 przesiadek vs 08:55 -> 09:40, 1 przesiadka)!
+    // DIR_1: 09:05 -> 09:40, 0 przesiadek
+    // MN_3 (09:30 -> 10:00): najpóźniejszy FD to 09:10 (ostatni FD, arr B 09:20)
+    // MN_4 (09:50 -> 10:20): najpóźniejszy FD to FD_LATE (09:35 -> 09:45)
+    expect(
+      body1.journeys.map((j) => [j.departAt.slice(11, 16), j.arriveAt.slice(11, 16), j.transfers]),
+    ).toEqual([
+      ['08:15', '09:00', 1],
+      ['08:35', '09:20', 1],
+      ['09:05', '09:40', 0],
+      ['09:10', '10:00', 1],
+      ['09:35', '10:20', 1],
+    ]);
+  });
 });
