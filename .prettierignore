@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.expo/
+web-build/
+coverage/
+package-lock.json
+AGENTS.md
+CLAUDE.md
+backlog.md
+.agents/
+.claude/
+scripts/agents/
+docs/agent-workflow.md
+**/expo-env.d.ts

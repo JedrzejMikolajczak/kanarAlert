@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "KanarAlert",
+    "slug": "kanaralert",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "kanaralert",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android"],
+    "plugins": ["expo-router", "expo-status-bar"]
+  }
+}

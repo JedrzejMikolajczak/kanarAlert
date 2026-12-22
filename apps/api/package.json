@@ -1,0 +1,17 @@
+{
+  "name": "@kanaralert/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@kanaralert/shared": "*",
+    "fastify": "^5.12.10"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16"
+  }
+}

@@ -633,7 +633,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 
 | ID | Zadanie | Zależy od | Status | Kto |
 |---|---|---|---|---|
-| T01 | Szkielet repo | – | TODO | |
+| T01 | Szkielet repo | – | DONE | Gemini / Claude |
 | T02 | Kontrakty i mocki | T01 | TODO | |
 | T03 | Archiwum GTFS | – | TODO | |
 | T04 | Rdzeń API | T02 | TODO | |
@@ -687,3 +687,9 @@ Następny agent musi wiedzieć: …
 Zrobione: backlog powstał z arkusza zespołu (karta projektu, interesariusze, ryzyka, product backlog, MVP, kamienie milowe).
 Sprawdzone: adresy i nazwy plików GTFS na stronie ZTM. **Zawartości archiwum nie otwierano**, robi to T03.
 Następny agent musi wiedzieć: stos technologiczny, reguły liczbowe i układ ekranów to decyzje na potrzeby demo, nie ustalenia zespołu.
+
+### 2026-12-22 · T01 · Gemini, review: Claude
+Zrobione: monorepo npm workspaces (`@kanaralert/shared`, `api`, `mobile`, `admin`) z TypeScript strict, ESLint, Prettier, Vitest i `.env.example`; Fastify z `GET /health`, pusta strona Vite + React i jeden ekran Expo SDK 58.
+Sprawdzone: `npm ci && npm run check` w worktree → 0; czysta kopia z indeksu: `npm install && npm run check` → 0; `npm run dev:api` (PORT=3917) → `/health` 200; `npm run dev:admin` → 200, tytuł panelu (port 5174, bo 5173 zajęty); mobile `npm run dev -- --port 8917` w `apps/mobile` z CI=1 (8081 zajęty) → paczki iOS i Android HTTP 200, `exposdk:58.0.0`; `npx expo-doctor` → 20/20. DO SPRAWDZENIA PRZEZ CZŁOWIEKA: otwarcie w Expo Go na telefonie demo (`npm run dev:mobile`, zeskanować QR, ma być napis „KanarAlert” bez błędów).
+Odstępstwa od planu: `platforms: ["ios","android"]` w `app.json` (brak wersji web dla pasażera); TypeScript `~5.9.3` zamiast 7.x (ograniczenie `typescript-eslint`).
+Następny agent musi wiedzieć: `@kanaralert/shared` eksportuje wprost pliki `.ts`, bez kroku build; pakiety natywne tylko przez `npx expo install`; API nie wczytuje jeszcze `.env` (bierze `PORT` ze środowiska, konfiguracja w T04); `npm ci` zgłasza 13 podatności w zależnościach (2 moderate, 11 high), nie były analizowane; reguła lint na `Date.now()` dojdzie w T04.
