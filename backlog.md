@@ -418,7 +418,7 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
   - [ ] typy importują się w `api`, `mobile` i `admin`.
 
 #### T03 – Archiwum GTFS i rozpoznanie danych
-- **Zależy od:** T01
+- **Zależy od:** –
 - **Pliki:** `data/gtfs/**`, `docs/gtfs-notatki.md`
 - **Zrób:** pobierz `20261215_20261223.zip` (ok. 11 MB) i zapisz w repo. Jeśli zniknął ze strony, weź inne archiwum obejmujące zwykły dzień roboczy i zmień `DEMO_NOW` oraz `GTFS_ZIP`. Jeśli środowisko blokuje pobieranie, ustaw `BLOCKED` i poproś człowieka o plik. Nie twórz zmyślonego rozkładu. Opisz: pliki, kolumny, liczbę wierszy, zakres dat, `route_type`, obecność `shapes`, format `trip_id`. Zweryfikuj pułapki oznaczone [SPRAWDŹ], które da się sprawdzić na archiwum.
 - **Gotowe, gdy:**
@@ -635,7 +635,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 |---|---|---|---|---|
 | T01 | Szkielet repo | – | TODO | |
 | T02 | Kontrakty i mocki | T01 | TODO | |
-| T03 | Archiwum GTFS | T01 | TODO | |
+| T03 | Archiwum GTFS | – | TODO | |
 | T04 | Rdzeń API | T02 | TODO | |
 | T05 | Import GTFS | T03, T04 | TODO | |
 | T06 | Przystanki, odjazdy | T05 | TODO | |
