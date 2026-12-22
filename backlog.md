@@ -338,15 +338,15 @@ Czasy w bazie: epoch w milisekundach. Tabele GTFS mają przedrostek `gtfs_` i s�
 - Na żywo: `https://www.ztm.poznan.pl/pl/dla-deweloperow/getGtfsRtFile?file=trip_updates.pb` (są też `vehicle_positions.pb` i `feeds.pb`)
 
 **Pułapki**
-1. `getGTFSFile` bez parametru zwraca **najnowsze** archiwum, które może obowiązywać dopiero od jutra [SPRAWDŹ]. Zawsze wybieraj plik po zakresie dat i potwierdź go w `calendar.txt` / `feed_info.txt`.
+1. `getGTFSFile` bez parametru zwraca **najnowsze** archiwum, które może obowiązywać dopiero od jutra [SPRAWDŹ]. Zawsze wybieraj plik po zakresie dat i potwierdź go w `calendar.txt` / `feed_info.txt` (w `20261215_20261223.zip` oba pliki mają zakres `20261215`–`20261223`, a `calendar_dates.txt` ma 0 wierszy).
 2. `trip_id` z danych na żywo pasują tylko do archiwum obowiązującego danego dnia. **W trybie demo prawdziwe dane na żywo są bezużyteczne**, stąd `RT_MODE=simulated`.
 3. `trip_updates.pb` podaje dla kursu jeden wpis z `stop_sequence` i `arrival.delay`, bez `stop_id` [SPRAWDŹ]. Opóźnienie przenosi się na dalsze przystanki.
 4. Pojazd czekający na pętli ma `stop_sequence = 0` i duże **ujemne** opóźnienie [SPRAWDŹ]. Traktuj je jako 0, inaczej odjazdy zbiją się wokół „teraz”.
-5. Godziny w GTFS przekraczają 24:00 (np. `25:10:00`). Licz je od „południe minus 12 h” dnia kursowania i uwzględniaj kursy z poprzedniego dnia.
-6. Baza Mobility Database nie wykazuje w tym zbiorze `transfers.txt`, więc przesiadki piesze liczymy sami.
-7. Nazwa przystanku nie jest unikalna. Grupuj po nazwie **i** odległości do 500 m. Id grupy musi być deterministyczne.
-8. `pickup_type = 1` oznacza zakaz wsiadania, `drop_off_type = 1` zakaz wysiadania.
-9. Pliki mogą mieć BOM i pola w cudzysłowach. Użyj parsera CSV, nie `split(',')`.
+5. Godziny w GTFS przekraczają 24:00 (w `20261215_20261223.zip` aż do `30:32:00`). Licz je od „południe minus 12 h” dnia kursowania i uwzględniaj kursy z poprzedniego dnia.
+6. W archiwum nie ma `transfers.txt`, więc przesiadki piesze liczymy sami. `shapes.txt` istnieje (100% pokrycia kursów), ale brak kolumny `shape_dist_traveled`.
+7. Nazwa przystanku nie jest unikalna (4 nazwy mają słupki oddalone o > 500 m, maks. 943,6 m). Grupuj po nazwie **i** odległości do 500 m. Id grupy musi być deterministyczne.
+8. `pickup_type = 1` oznacza zakaz wsiadania, `drop_off_type = 1` zakaz wysiadania. Wartość `3` (przystanek na żądanie, ~30% wierszy) dopuszcza wsiadanie/wysiadanie. Część kursów nie ma `pickup_type = 1` na ostatnim przystanku, więc w odjazdach trzeba pomijać ostatni przystanek niezależnie od `pickup_type`.
+9. Wszystkie 9 plików ma UTF-8 BOM i końce linii CRLF, a 6 plików używa pól w cudzysłowach (w tym z przecinkami w treści). Użyj parsera CSV, nie `split(',')`.
 
 ---
 
@@ -635,7 +635,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 |---|---|---|---|---|
 | T01 | Szkielet repo | – | DONE | Gemini / Claude |
 | T02 | Kontrakty i mocki | T01 | TODO | |
-| T03 | Archiwum GTFS | – | TODO | |
+| T03 | Archiwum GTFS | – | DONE | Gemini / Claude |
 | T04 | Rdzeń API | T02 | TODO | |
 | T05 | Import GTFS | T03, T04 | TODO | |
 | T06 | Przystanki, odjazdy | T05 | TODO | |
@@ -693,3 +693,9 @@ Zrobione: monorepo npm workspaces (`@kanaralert/shared`, `api`, `mobile`, `admin
 Sprawdzone: `npm ci && npm run check` w worktree → 0; czysta kopia z indeksu: `npm install && npm run check` → 0; `npm run dev:api` (PORT=3917) → `/health` 200; `npm run dev:admin` → 200, tytuł panelu (port 5174, bo 5173 zajęty); mobile `npm run dev -- --port 8917` w `apps/mobile` z CI=1 (8081 zajęty) → paczki iOS i Android HTTP 200, `exposdk:58.0.0`; `npx expo-doctor` → 20/20. DO SPRAWDZENIA PRZEZ CZŁOWIEKA: otwarcie w Expo Go na telefonie demo (`npm run dev:mobile`, zeskanować QR, ma być napis „KanarAlert” bez błędów).
 Odstępstwa od planu: `platforms: ["ios","android"]` w `app.json` (brak wersji web dla pasażera); TypeScript `~5.9.3` zamiast 7.x (ograniczenie `typescript-eslint`).
 Następny agent musi wiedzieć: `@kanaralert/shared` eksportuje wprost pliki `.ts`, bez kroku build; pakiety natywne tylko przez `npx expo install`; API nie wczytuje jeszcze `.env` (bierze `PORT` ze środowiska, konfiguracja w T04); `npm ci` zgłasza 13 podatności w zależnościach (2 moderate, 11 high), nie były analizowane; reguła lint na `Date.now()` dojdzie w T04.
+
+### 2026-12-22 · T03 · Gemini, review: Claude
+Zrobione: Dodano archiwum `data/gtfs/20261215_20261223.zip` i notatki `docs/gtfs-notatki.md`; poprawiono pułapki w sekcji 5 backlogu według danych.
+Sprawdzone: `npm ci && npm run check` (przechodzi, 2 testy); `unzip -t` bez błędów; SHA-256 archiwum zgodny z plikiem pobranym ponownie ze strony ZTM; `DEMO_NOW` (2026-12-16): aktywny `service_id` 1, 12103 kursy, 16928 odjazdów 15:30–16:30 (bez `pickup_type = 1` i ostatnich przystanków); liczby z notatek potwierdzone własnym skryptem.
+Odstępstwa od planu: brak
+Następny agent musi wiedzieć: Wszystkie pliki mają BOM i CRLF, potrzebny parser CSV; godziny sięgają `30:32:00`; `calendar_dates.txt` jest pusty, ale T05 ma obsługiwać wyjątki; brak `transfers.txt` i `shape_dist_traveled`; T06 musi pomijać ostatni przystanek kursu niezależnie od `pickup_type`; `pickup_type`/`drop_off_type` = 3 nie jest zakazem. Szczegóły w `docs/gtfs-notatki.md`.
