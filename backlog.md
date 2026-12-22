@@ -19,6 +19,7 @@
 
 ### W trakcie
 - Rób **jedno zadanie naraz**. Zmieniaj tylko pliki z pola „Pliki” zadania. Jeśli musisz ruszyć cudzy plik, zapisz to w dzienniku.
+- Równolegle pracuje **najwyżej 3 agentów Gemini** [DECYZJA], każdy nad jednym zadaniem. Kolejny startuje, gdy zależności jego zadania mają status `DONE`, a pola „Pliki” nie pokrywają się z zadaniami w toku.
 - Kontrakty (sekcja 5) są wspólne dla backendu, aplikacji i panelu. Zmiana kontraktu = zmiana w `packages/shared` + w sekcji 5 + wpis w dzienniku, wszystko w tym samym commicie.
 - Nie dodawaj funkcji spoza zadania. Pomysły wpisuj do sekcji 10.
 - Brakuje informacji? Najpierw szukaj w tym pliku. Jeśli jej nie ma i decyzję łatwo odwrócić, wybierz prostszy wariant i zapisz go w dzienniku. Jeśli trudno ją odwrócić albo zmienia zakres, ustaw `BLOCKED` i zadaj człowiekowi pytanie.
