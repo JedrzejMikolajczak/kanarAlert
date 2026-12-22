@@ -9,6 +9,7 @@
     "dev:api": "npm --workspace=@kanaralert/api run dev",
     "dev:mobile": "npm --workspace=@kanaralert/mobile run dev",
     "dev:admin": "npm --workspace=@kanaralert/admin run dev",
+    "gtfs:import": "npm --workspace=@kanaralert/api run gtfs:import",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "format:check": "prettier --check .",

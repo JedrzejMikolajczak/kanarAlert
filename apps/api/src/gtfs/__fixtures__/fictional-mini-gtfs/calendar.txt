@@ -1,0 +1,4 @@
+﻿service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
+SVC_WEEKDAY,1,1,1,1,1,0,0,20261214,20261220
+SVC_WEEKEND,0,0,0,0,0,1,1,20261214,20261220
+SVC_SPECIAL,0,0,0,0,0,0,0,20261214,20261220

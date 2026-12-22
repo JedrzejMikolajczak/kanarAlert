@@ -638,7 +638,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T02 | Kontrakty i mocki | T01 | DONE | Gemini / Claude |
 | T03 | Archiwum GTFS | – | DONE | Gemini / Claude |
 | T04 | Rdzeń API | T02 | DONE | Gemini / Claude |
-| T05 | Import GTFS | T03, T04 | TODO | |
+| T05 | Import GTFS | T03, T04 | DONE | Gemini / Claude |
 | T06 | Przystanki, odjazdy | T05 | TODO | |
 | T07 | Silnik RAPTOR | T05 | TODO | |
 | T08 | Endpoint planera | T06, T07 | TODO | |
@@ -722,3 +722,9 @@ Zrobione: konta w `apps/api/src/auth/**`: `POST /v1/auth/register`, `POST /v1/au
 Sprawdzone: `npm ci && npm run check` → 0 (40/40 testów); na tymczasowym serwerze (PORT=3941) `curl`: rejestracja z `acceptTerms: false` i bez tego pola → 400; złe hasło i nieznany e-mail → identyczne 401 o zbliżonym czasie (ok. 31 ms); rejestracja 201, `me` 200, duplikat o innej wielkości liter → 409; w logu serwera brak haseł, hasha i tokenu.
 Odstępstwa od planu: trasy podpięte w `apps/api/src/app.ts`; nowa zależność `jose` w `apps/api`.
 Następny agent musi wiedzieć: guardy wywołuje się w handlerze (`await requireActiveUser(request)`), nie jako `preHandler`; `requireUser` przepuszcza zablokowane konto, więc zapisy w T10/T11 muszą używać `requireActiveUser` (403 `BLOCKED`); `optionalUser` z błędnym tokenem daje 401, nie gościa; `hashPassword` jest gotowe dla seeda (T22).
+
+### 2026-12-22 · T05 · Gemini, review: Claude
+Zrobione: strumieniowy import GTFS (ZIP → tabele `gtfs_*`, migracja `002_gtfs.sql`) w jednej transakcji, grupy przystanków, aktywne `service_id`, czasy w sekundach; `npm run gtfs:import` (nie wymaga `JWT_SECRET`); `getGtfsMeta` czyta `gtfs_meta`; zmyślony mini-GTFS i testy.
+Sprawdzone: `npm ci && npm run check` → 0 (53/53); testy GTFS także przy TZ=UTC, Pacific/Kiritimati i America/Los_Angeles; dwa razy `npm run gtfs:import` na `20261215_20261223.zip` bez `JWT_SECRET` (ok. 7 s, ok. 225 MiB RSS) → identyczna suma SHA-256 wszystkich tabel `gtfs_*`; liczby wierszy zgodne z `docs/gtfs-notatki.md`, 12103 kursy w środę 2026-12-16, maks. czas 109920 s, 4 nazwy rozbite na po 2 grupy; testy BOM, cudzysłowów, `25:10:00`, dwóch odległych przystanków i rollbacku przechodzą.
+Odstępstwa od planu: nowe zależności `yauzl` (oraz dev: `yazl` i typy); dodatkowa tabela `gtfs_stop_group_lines`; poza `gtfs/import*` zmienione `config.ts` (`loadGtfsImportConfig`), `db/gtfsMeta.ts`, `db/index.ts`, `db/db.test.ts` i skrypty w `package.json`.
+Następny agent musi wiedzieć: grupy przystanków to składowe spójne (łańcuch A–B–C co ≤ 500 m daje jedną grupę); id grupy zależy od nazwy i zestawu `stop_id`; funkcje czasu i kalendarza oraz `importGtfsFromZip` są eksportowane z `gtfs/import.ts`, mini-GTFS z `gtfs/importTestHelpers.ts`; import nie sprawdza spójności referencji ani tego, czy wymagane pliki mają wiersze (puste `stops.txt` zastąpiłoby dane pustymi); import trzyma transakcję zapisu przez kilka sekund na przekazanym połączeniu, więc nie uruchamiaj go na połączeniu obsługującym żądania (T22).

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 
-export { DEMO_LOCATION, getGtfsMeta } from './gtfsMeta';
+export { DEMO_LOCATION, FALLBACK_GTFS_META, getGtfsMeta } from './gtfsMeta';
 export { DEFAULT_MIGRATIONS_DIR, runMigrations } from './migrate';
 
 export function openDatabase(dbPath: string): Database.Database {

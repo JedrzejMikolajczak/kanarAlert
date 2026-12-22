@@ -1,0 +1,5 @@
+﻿route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_color,route_text_color
+"R1","AG1","1","Centrum, Peron A - Politechnika Demo","Linia tramwajowa 1",0,"D0006F","FFFFFF"
+"R2","AG1","2","Rynek - Pętla Północ","Linia tramwajowa 2",0,"003594","FFFFFF"
+"R3","AG1","103","Rynek Wschód - Pętla Północ","Linia autobusowa 103",3,"525252","FFFFFF"
+"R4","AG1","201","Centrum, Peron A - Pętla Północ (nocna)","Linia nocna 201",3,"000000","FFFFFF"

@@ -11,20 +11,52 @@ export const DEMO_LOCATION: LatLon = {
 };
 
 /**
- * Tymczasowy odczyt metadanych GTFS przed zadaniem T05 (import GTFS do bazy).
- * Źródła:
- * - validFrom / validTo: feed_start_date="20261215", feed_end_date="20261223" z docs/gtfs-notatki.md
- * - updatedAt: znacznik czasu najnowszego pliku w archiwum data/gtfs/20261215_20261223.zip
- *   (stop_times.txt: 2026-12-14 10:19 czasu lokalnego ZTM Poznań, Europe/Warsaw).
- *
- * W T05 tę funkcję należy podmienić na odczyt z tabel gtfs_* w przekazanej bazie `db`.
+ * Bezpieczne metadane zastępcze zwracane przed pierwszym importem GTFS,
+ * aby GET /v1/config nigdy nie zwracał 500 i pozostawał zgodny z ConfigResponseSchema.
  */
-export function getGtfsMeta(_db?: Database.Database): GtfsMeta {
-  void _db;
+export const FALLBACK_GTFS_META: GtfsMeta = {
+  validFrom: '2026-12-15',
+  validTo: '2026-12-23',
+  updatedAt: '2026-12-14T09:19:12+01:00',
+  attribution: formatZtmAttribution('14.12.2026'),
+};
+
+interface GtfsMetaRow {
+  valid_from: string;
+  valid_to: string;
+  updated_at: string;
+  attribution: string;
+}
+
+/**
+ * Odczytuje metadane zaimportowanego rozkładu GTFS z tabeli `gtfs_meta`.
+ * Jeśli baza nie ma jeszcze tabeli `gtfs_meta` lub nie wykonano pierwszego importu,
+ * zwraca bezpieczny fallback (`FALLBACK_GTFS_META`).
+ */
+export function getGtfsMeta(db?: Database.Database): GtfsMeta {
+  if (!db) {
+    return FALLBACK_GTFS_META;
+  }
+
+  const tableExists = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gtfs_meta'")
+    .get();
+  if (!tableExists) {
+    return FALLBACK_GTFS_META;
+  }
+
+  const row = db
+    .prepare('SELECT valid_from, valid_to, updated_at, attribution FROM gtfs_meta WHERE id = 1')
+    .get() as GtfsMetaRow | undefined;
+
+  if (!row) {
+    return FALLBACK_GTFS_META;
+  }
+
   return {
-    validFrom: '2026-12-15',
-    validTo: '2026-12-23',
-    updatedAt: '2026-12-14T10:19:00+01:00',
-    attribution: formatZtmAttribution('14.12.2026'),
+    validFrom: row.valid_from,
+    validTo: row.valid_to,
+    updatedAt: row.updated_at,
+    attribution: row.attribution,
   };
 }

@@ -1,0 +1,9 @@
+﻿stop_id,stop_code,stop_name,stop_lat,stop_lon,zone_id
+"S1","CN01","Centrum, Peron A",52.408000,16.912000,"A"
+"S2","CN02","Centrum, Peron A",52.408300,16.912400,"A"
+"S3","RY01","Rynek",52.410000,16.920000,"A"
+"S4","RY02","Rynek Wschód",52.411200,16.921500,"A"
+"S5","PO01","Politechnika Demo",52.402000,16.948000,"A"
+"S6","PP01","Pętla Północ",52.435000,16.920000,"A"
+"S7","MO01","Mostowa",52.405000,16.935000,"A"
+"S8","MO02","Mostowa",52.415000,16.935000,"A"

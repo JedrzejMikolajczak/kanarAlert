@@ -51,6 +51,48 @@ function resolveRepoPath(rootDir: string, targetPath: string): string {
   return path.isAbsolute(targetPath) ? targetPath : path.resolve(rootDir, targetPath);
 }
 
+export interface GtfsImportConfig {
+  dbPath: string;
+  gtfsZip: string;
+}
+
+const GtfsImportEnvSchema = z.object({
+  DB_PATH: z.string().trim().min(1).default('./data/kanaralert.sqlite'),
+  GTFS_ZIP: z.string().trim().min(1).default('./data/gtfs/20261215_20261223.zip'),
+});
+
+export function loadGtfsImportConfig(
+  env?: NodeJS.ProcessEnv,
+  options: LoadConfigOptions = {},
+): GtfsImportConfig {
+  const rootDir = options.rootDir ?? REPO_ROOT;
+
+  if (env === undefined && options.loadEnvFile !== false) {
+    const envPath = path.join(rootDir, '.env');
+    if (fs.existsSync(envPath)) {
+      dotenv.config({ path: envPath, quiet: true });
+    }
+  }
+
+  const sourceEnv = env ?? process.env;
+  const parsed = GtfsImportEnvSchema.safeParse({
+    DB_PATH: sourceEnv.DB_PATH === '' ? undefined : sourceEnv.DB_PATH,
+    GTFS_ZIP: sourceEnv.GTFS_ZIP === '' ? undefined : sourceEnv.GTFS_ZIP,
+  });
+
+  if (!parsed.success) {
+    const fields = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Nieprawidłowa konfiguracja importu GTFS: ${fields}`);
+  }
+
+  return {
+    dbPath: resolveRepoPath(rootDir, parsed.data.DB_PATH),
+    gtfsZip: resolveRepoPath(rootDir, parsed.data.GTFS_ZIP),
+  };
+}
+
 export function loadConfig(env?: NodeJS.ProcessEnv, options: LoadConfigOptions = {}): AppConfig {
   const rootDir = options.rootDir ?? REPO_ROOT;
 

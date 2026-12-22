@@ -34,11 +34,11 @@ describe('SQLite database and migrations', () => {
     }
   });
 
-  it('applies 001_init.sql, creates required tables and indexes, and is idempotent', () => {
+  it('applies 001_init.sql and 002_gtfs.sql, creates required tables and indexes, and is idempotent', () => {
     const db = openDatabase(':memory:');
     try {
       const firstRun = runMigrations(db);
-      expect(firstRun).toEqual(['001_init.sql']);
+      expect(firstRun).toEqual(['001_init.sql', '002_gtfs.sql']);
 
       const tables = (
         db
@@ -49,6 +49,10 @@ describe('SQLite database and migrations', () => {
       expect(tables).toContain('incidents');
       expect(tables).toContain('votes');
       expect(tables).toContain('schema_migrations');
+      expect(tables).toContain('gtfs_meta');
+      expect(tables).toContain('gtfs_stops');
+      expect(tables).toContain('gtfs_stop_groups');
+      expect(tables).toContain('gtfs_stop_times');
 
       const indexes = (
         db
