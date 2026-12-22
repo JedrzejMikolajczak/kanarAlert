@@ -667,7 +667,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
-| T23 | Smoke i obciążenie | T22 | TODO | |
+| T23 | Smoke i obciążenie | T22 | DONE | Gemini / Claude |
 | T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25 | TODO | |
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
 
@@ -830,3 +830,9 @@ Zrobione: panel moderatora w `apps/admin` (logowanie z tokenem w pamięci karty,
 Sprawdzone: reviewer: `npm ci && npm run check` → 0 (309/309 testów), build panelu → 0; prawdziwe API (tymczasowa baza, pełny GTFS) + panel w Chromium: usunięcie znika z `GET /v1/incidents` (85 ms), po blokadzie zgłoszenie autora → 403 `BLOCKED`, po odblokowaniu → 201; konto bez roli admina widzi „Brak dostępu” bez tabeli i bez tokenu w storage; uwagi z rundy 1 poprawione (zmiana filtra offline i na wolnym API, brak „Wygasło” przy usuniętym, ponowna synchronizacja zegara). Znikanie pinezki na telefonie B nie było tu sprawdzane (aplikacja mobilna).
 Odstępstwa od planu: blok `ADMIN_TEXTS` w `packages/shared/src/texts.ts` poza `apps/admin/**`.
 Następny agent musi wiedzieć: panel łączy się domyślnie z `http://localhost:3000` (`VITE_API_URL` nadpisuje); CORS API przepuszcza tylko lokalne adresy panelu; „Usuń” jest tylko przy zgłoszeniach `active`.
+
+### 2026-12-22 · T23 · Gemini, review: Claude
+Zrobione: `npm run smoke` (kroki 1–2 i 4–10 z sekcji 7 po HTTP, na osobnym serwerze z tymczasową bazą) oraz `npm run load` (50 klientów, 60 s, 70% zgłoszenia / 20% odjazdy / 10% planer, przerwa 50 ms); skrypty w `scripts/{smoke,load}*`.
+Sprawdzone: reviewer: `npm ci && npm run check` (309/309); `npm run smoke` 2× z rzędu, kod 0; `npm run load` na laptopie z programami w tle (to nie dowód gotowości na pilotaż): 43167 żądań, 0× 5xx, 4xx, timeoutów i błędów połączenia; p50/p95 w ms: zgłoszenia 14,0/52,0, odjazdy 15,0/52,6, planer 23,4/63,0, razem 15,2/53,5; `node --import tsx --test scripts/load.test.ts` 4/4; SIGINT w trakcie load nie zostawia procesu ani katalogu tymczasowego.
+Odstępstwa od planu: dopisane skrypty `smoke` i `load` w `package.json`; `scripts/load.test.ts` używa `node:test` i nie wchodzi w `npm run check`.
+Następny agent musi wiedzieć: T24: krok 3 i wszystko wizualne (mapa, 2 dotknięcia, przypomnienia o bilecie, odświeżenie ≤ 10 s w krokach 6 i 10) trzeba sprawdzić na telefonie, smoke tego nie obejmuje; smoke i load nie wymagają `.env` i nie ruszają `data/kanaralert.sqlite`, ale potrzebują archiwum GTFS w `data/gtfs/`.

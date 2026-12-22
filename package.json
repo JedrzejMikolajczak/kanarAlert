@@ -11,6 +11,8 @@
     "dev:admin": "npm --workspace=@kanaralert/admin run dev",
     "gtfs:import": "npm --workspace=@kanaralert/api run gtfs:import",
     "demo:reset": "tsx scripts/demo-reset.ts",
+    "smoke": "node --import tsx scripts/smoke.ts",
+    "load": "node --import tsx scripts/load.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "format:check": "prettier --check .",
