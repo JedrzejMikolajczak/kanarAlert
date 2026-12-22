@@ -649,7 +649,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T13 | GTFS-RT | T06 | DONE | Gemini / Claude |
 | T14 | Szkielet aplikacji | T02 | DONE | Gemini / Claude |
 | T15 | Planer (ekran) | T14 | TODO | |
-| T16 | Odjazdy (ekran) | T14 | TODO | |
+| T16 | Odjazdy (ekran) | T14 | DONE | Gemini / Claude |
 | T17 | Konto (ekran) | T14 | DONE | Gemini / Claude |
 | T18 | Mapa i głosowanie | T14, T17 | TODO | |
 | T19 | Zgłaszanie | T17, T18 | TODO | |
@@ -782,3 +782,9 @@ Zrobione: publiczny `POST /v1/plan` (`apps/api/src/planner/route.ts`): do 5 poł
 Sprawdzone: `npm ci && npm run check` (202/202); żywy serwer z pełnym GTFS, bez tokenu; 3 połączenia zgodne z surowym `stop_times.txt` (16.12: linia 16 kurs `1_5810119^N+` Politechnika 15:39 → Os. Sobieskiego 16:00; linia 13 `1_5809550^N+` Politechnika 15:37 → Bałtyk 15:50; linia 159 `1_5828330^+` Bałtyk 15:56 → Ławica 16:17); skryptem 6824 odcinki z obu par i 600 losowych zapytań: 0 niezgodności, 0 błędów kolejności, powtórzonych id i zdominowanych przejazdów w obrębie odpowiedzi; najdłuższa odpowiedź 37 ms; w logu brak współrzędnych.
 Odstępstwa od planu: poza `route.ts` i jego testem zmienione `apps/api/src/app.ts` (rejestracja trasy), `server.ts` (rozgrzewka przed `listen`) i sekcja 7 backlogu.
 Następny agent musi wiedzieć: T15/T23: (1) czasem proponowane wyjście jest wcześniejsze niż trzeba przy tym samym przyjeździe i liczbie przesiadek (we wcześniejszej rundzie recenzji np. Częstochowska → Os. Lecha II o 11:00 dawało 12:14→23:52, choć można wyjść o 13:59), bo `planRoutes` zwraca wczesny odjazd, a pętla ma limit 12 iteracji; nie łamie to definicji z zadania, warto poprawić osobnym zadaniem; (2) wariant pieszy nie bierze udziału w odsiewaniu zdominowanych, a `path` odcinków pieszych to prosta z dwóch punktów.
+
+### 2026-12-22 · T16 · Gemini, review: Claude
+Zrobione: ekran „Odjazdy” (najbliższe przystanki, wyszukiwarka, tablica odświeżana co 15 s, oznaczenia „rozkład” / „demo” / „na żywo”) oraz wspólne moduły `components/LineBadge` i `features/stops` dla T15 i T19; teksty w `packages/shared`.
+Sprawdzone: `npm ci && npm run check` → 0 (220/220); API z pełnym GTFS, Rondo Kaponiera: `simulated` 6/20 opóźnionych, `off` 0/20 realtime; Expo Go na symulatorze iPhone 17e z prawdziwym API (tymczasowa sonda wybierająca pierwszy z najbliższych przystanków, potem usunięta): tablica z opóźnieniami i „demo”, przy `off` sam „rozkład”, po wyłączeniu API zostają odjazdy z ostrzeżeniem, polling co 15 s staje na innej zakładce i wraca po powrocie; etykiety „jutro HH:MM” i „DD.MM HH:MM” działają w Hermes. Nie sprawdzone: dotykanie i pisanie w wyszukiwarce, VoiceOver, fizyczny telefon.
+Odstępstwa od planu: poza plikami zadania `components/{LineBadge.tsx,lineBadgeColor*.ts,index.ts}`, `features/stops/**` i `packages/shared/src/texts.ts`.
+Następny agent musi wiedzieć: T15/T19 używają `useStopSearch`, `StopSearchInput`, `StopSearchResultsList` z `features/stops` i `LineBadge` z `components` (kolory linii: `useLinesMap` z `features/departures`). Do sprawdzenia na telefonie (np. w T24): wybór przystanku z listy, wyszukanie „sroda” i VoiceOver na tablicy. Nagłówek tablicy zajmuje dużo miejsca (na iPhone 17e widać 3–4 odjazdy naraz).

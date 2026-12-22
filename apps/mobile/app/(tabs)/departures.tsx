@@ -1,11 +1,5 @@
-import { MOBILE_TEXTS } from '@kanaralert/shared';
-import { PlaceholderTabScreen } from '../../src/components';
+import { DeparturesScreenView } from '../../src/features/departures';
 
 export default function DeparturesTabScreen() {
-  return (
-    <PlaceholderTabScreen
-      title={MOBILE_TEXTS.tabs.departures}
-      description={MOBILE_TEXTS.placeholders.departuresDescription}
-    />
-  );
+  return <DeparturesScreenView />;
 }
