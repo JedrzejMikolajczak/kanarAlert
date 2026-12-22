@@ -634,7 +634,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | ID | Zadanie | Zależy od | Status | Kto |
 |---|---|---|---|---|
 | T01 | Szkielet repo | – | DONE | Gemini / Claude |
-| T02 | Kontrakty i mocki | T01 | TODO | |
+| T02 | Kontrakty i mocki | T01 | DONE | Gemini / Claude |
 | T03 | Archiwum GTFS | – | DONE | Gemini / Claude |
 | T04 | Rdzeń API | T02 | TODO | |
 | T05 | Import GTFS | T03, T04 | TODO | |
@@ -699,3 +699,9 @@ Zrobione: Dodano archiwum `data/gtfs/20261215_20261223.zip` i notatki `docs/gtfs
 Sprawdzone: `npm ci && npm run check` (przechodzi, 2 testy); `unzip -t` bez błędów; SHA-256 archiwum zgodny z plikiem pobranym ponownie ze strony ZTM; `DEMO_NOW` (2026-12-16): aktywny `service_id` 1, 12103 kursy, 16928 odjazdów 15:30–16:30 (bez `pickup_type = 1` i ostatnich przystanków); liczby z notatek potwierdzone własnym skryptem.
 Odstępstwa od planu: brak
 Następny agent musi wiedzieć: Wszystkie pliki mają BOM i CRLF, potrzebny parser CSV; godziny sięgają `30:32:00`; `calendar_dates.txt` jest pusty, ale T05 ma obsługiwać wyjątki; brak `transfers.txt` i `shape_dist_traveled`; T06 musi pomijać ostatni przystanek kursu niezależnie od `pickup_type`; `pickup_type`/`drop_off_type` = 3 nie jest zakazem. Szczegóły w `docs/gtfs-notatki.md`.
+
+### 2026-12-22 · T02 · Gemini, review: Claude
+Zrobione: `packages/shared`: schematy Zod i typy dla sekcji 5, kategorie, teksty i kody błędów, `haversine`, mocki wszystkich 11 endpointów publicznych (`PUBLIC_ENDPOINT_MOCKS`); nowa zależność `zod` 4.
+Sprawdzone: `npm ci && npm run check` → 0 (14/14 testów); tymczasowy import `Incident`, `IncidentSchema`, `mockIncidentDetail` w `api`, `mobile`, `admin` + `tsc --noEmit` → 0 w każdym; test pada po celowym zepsuciu mocka i po usunięciu mocka `login`; `npx expo export` (iOS i Android) → 0.
+Odstępstwa od planu: hasło przy rejestracji ma też górny limit 128 znaków; doprecyzowane to, czego sekcja 5 nie określa: `limit` w query (stops 10, maks. 50; departures 20, maks. 100), `radiusM` maks. 5000, `gtfs.validFrom/validTo` jako `YYYY-MM-DD`.
+Następny agent musi wiedzieć: `IncidentSchema` to `strictObject`, więc nadmiarowe pola (np. `author`) są błędem; czasy kategorii to `CATEGORIES[].ttlS` w sekundach, a `icon` to symboliczna nazwa do zmapowania w UI; mocki nie są prawdziwym rozkładem ZTM; nowy publiczny endpoint trzeba dopisać do `EXPECTED_PUBLIC_ENDPOINT_KEYS` i `MOCK_SCHEMAS` w teście.
