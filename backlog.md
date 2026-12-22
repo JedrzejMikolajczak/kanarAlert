@@ -665,7 +665,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T18 | Mapa i głosowanie | T14, T17 | BLOCKED | Gemini / Claude |
 | T19 | Zgłaszanie | T17, T18 | TODO | |
 | T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
-| T21 | Panel moderatora | T02 | TODO | |
+| T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
 | T23 | Smoke i obciążenie | T22 | TODO | |
 | T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25 | TODO | |
@@ -824,3 +824,9 @@ Zrobione: `resetDemoData` (`apps/api/src/db/seed.ts`): 4 konta ze stałymi id i 
 Sprawdzone: `npm ci && npm run check` → 0 (277/277); pełny GTFS w tymczasowej bazie: dwa resety dają identyczne tabele (bez `password_hash`), 4 użytkowników, 10 zgłoszeń, 7 głosów; osobne zapytanie SQL potwierdza, że każda z 10 linii obsługuje swój przystanek 16.12; `DEMO_MODE=0`: CLI kończy się błędem i nic nie zmienia, restart serwera nie czyści danych; żywy serwer: potwierdzenie `demo-inc-05` wydłuża czas, trzecie odrzucenie `demo-inc-03` daje `rejected`, 6. zgłoszenie Ani daje 429, po restarcie 10 zgłoszeń i stary token działa, hasła nie ma w logu.
 Odstępstwa od planu: poza plikami zadania `config.ts` (`loadDemoResetConfig`), `db/index.ts`, `server.ts` i `package.json` (`demo:reset`).
 Następny agent musi wiedzieć: ręczny `demo:reset` przy długo działającym serwerze ładuje zgłoszenia od `DEMO_NOW`, więc po 13 min od startu najkrótsze są już wygasłe, a po 55 min wszystkie; przed próbą demo i smoke (T23, T24) zrestartuj serwer. Krok 7 robi się na `demo-inc-05` (Politechnika, żyje 28 min od startu), bo świeża pinezka z kroku 5 nie wydłuży czasu; krok 8 na `demo-inc-03` (Fredry). Od teraz serwer w demo z danymi GTFS nie wystartuje bez `SEED_PASSWORD` i przy każdym starcie kasuje konta i zgłoszenia.
+
+### 2026-12-22 · T21 · Gemini, review: Claude
+Zrobione: panel moderatora w `apps/admin` (logowanie z tokenem w pamięci karty, tabela z filtrem statusu, autorem i głosami, „Usuń” i „Zablokuj / Odblokuj konto” z potwierdzeniem, odświeżanie co 5 s) oraz `ADMIN_TEXTS` w `packages/shared`.
+Sprawdzone: reviewer: `npm ci && npm run check` → 0 (309/309 testów), build panelu → 0; prawdziwe API (tymczasowa baza, pełny GTFS) + panel w Chromium: usunięcie znika z `GET /v1/incidents` (85 ms), po blokadzie zgłoszenie autora → 403 `BLOCKED`, po odblokowaniu → 201; konto bez roli admina widzi „Brak dostępu” bez tabeli i bez tokenu w storage; uwagi z rundy 1 poprawione (zmiana filtra offline i na wolnym API, brak „Wygasło” przy usuniętym, ponowna synchronizacja zegara). Znikanie pinezki na telefonie B nie było tu sprawdzane (aplikacja mobilna).
+Odstępstwa od planu: blok `ADMIN_TEXTS` w `packages/shared/src/texts.ts` poza `apps/admin/**`.
+Następny agent musi wiedzieć: panel łączy się domyślnie z `http://localhost:3000` (`VITE_API_URL` nadpisuje); CORS API przepuszcza tylko lokalne adresy panelu; „Usuń” jest tylko przy zgłoszeniach `active`.
