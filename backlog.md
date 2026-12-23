@@ -662,7 +662,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T15 | Planer (ekran) | T14 | DONE | Gemini / Claude |
 | T16 | Odjazdy (ekran) | T14 | DONE | Gemini / Claude |
 | T17 | Konto (ekran) | T14 | DONE | Gemini / Claude |
-| T18 | Mapa i głosowanie | T14, T17 | BLOCKED | Gemini / Claude |
+| T18 | Mapa i głosowanie | T14, T17 | DONE | człowiek |
 | T19 | Zgłaszanie | T17, T18 | TODO | |
 | T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
@@ -836,3 +836,6 @@ Zrobione: `npm run smoke` (kroki 1–2 i 4–10 z sekcji 7 po HTTP, na osobnym s
 Sprawdzone: reviewer: `npm ci && npm run check` (309/309); `npm run smoke` 2× z rzędu, kod 0; `npm run load` na laptopie z programami w tle (to nie dowód gotowości na pilotaż): 43167 żądań, 0× 5xx, 4xx, timeoutów i błędów połączenia; p50/p95 w ms: zgłoszenia 14,0/52,0, odjazdy 15,0/52,6, planer 23,4/63,0, razem 15,2/53,5; `node --import tsx --test scripts/load.test.ts` 4/4; SIGINT w trakcie load nie zostawia procesu ani katalogu tymczasowego.
 Odstępstwa od planu: dopisane skrypty `smoke` i `load` w `package.json`; `scripts/load.test.ts` używa `node:test` i nie wchodzi w `npm run check`.
 Następny agent musi wiedzieć: T24: krok 3 i wszystko wizualne (mapa, 2 dotknięcia, przypomnienia o bilecie, odświeżenie ≤ 10 s w krokach 6 i 10) trzeba sprawdzić na telefonie, smoke tego nie obejmuje; smoke i load nie wymagają `.env` i nie ruszają `data/kanaralert.sqlite`, ale potrzebują archiwum GTFS w `data/gtfs/`.
+
+### 2026-12-23 · T18 · człowiek
+Człowiek potwierdził działanie mapy na telefonie słowami „mapa działa” po otrzymaniu listy kroków: Rondo Kaponiera (pinezka z licznikiem i lista), Małe Garbary (nowa pinezka do 10 s bez skoku mapy), Politechnika („Potwierdzam” z logowaniem), Fredry („Już nieaktualne”). Wyników poszczególnych kroków osobno nie podał.
