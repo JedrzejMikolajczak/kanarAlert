@@ -1,12 +1,14 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type CategoryId } from '@kanaralert/shared';
+import { useFocusEffect } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getUserErrorMessage, useLocation } from '../../api';
 import { ErrorState, LoadingState } from '../../components';
 import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
 import { useAuth } from '../auth';
+import { setReportFabSuppressed } from '../report/reportFabSuppression';
 import { IncidentDetailCard } from './IncidentDetailCard';
 import { IncidentFilterBar, type IncidentsViewMode } from './IncidentFilterBar';
 import {
@@ -38,6 +40,25 @@ export function MapScreenView() {
   const [isLinePickerOpen, setIsLinePickerOpen] = useState(false);
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [selectedStopGroup, setSelectedStopGroup] = useState<SelectedStopGroup | null>(null);
+
+  const [isMapFocused, setIsMapFocused] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsMapFocused(true);
+      return () => {
+        setIsMapFocused(false);
+      };
+    }, []),
+  );
+
+  const hasBottomPanelOpen = selectedIncidentId !== null || selectedStopGroup !== null;
+  useEffect(() => {
+    setReportFabSuppressed('map-bottom-panel', hasBottomPanelOpen && isMapFocused, 'map');
+    return () => {
+      setReportFabSuppressed('map-bottom-panel', false, 'map');
+    };
+  }, [hasBottomPanelOpen, isMapFocused]);
 
   const {
     viewState,

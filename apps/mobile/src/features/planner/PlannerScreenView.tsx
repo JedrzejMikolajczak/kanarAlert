@@ -401,7 +401,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: spacing.lg,
     gap: spacing.lg,
-    paddingBottom: spacing.xxl,
+    paddingBottom: 88,
   },
   title: {
     ...typography.title,

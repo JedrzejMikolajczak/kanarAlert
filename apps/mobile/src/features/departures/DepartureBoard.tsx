@@ -229,7 +229,7 @@ const styles = StyleSheet.create({
     color: colors.warning,
   },
   listContent: {
-    paddingBottom: spacing.xl,
+    paddingBottom: 88,
   },
   separator: {
     height: 1,

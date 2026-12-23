@@ -13,6 +13,7 @@ import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../them
 export type StopSearchInputProps = {
   value: string;
   onChangeText: (value: string) => void;
+  onFocus?: () => void;
   onClear?: () => void;
   placeholder?: string;
   accessibilityLabel?: string;
@@ -23,6 +24,7 @@ export type StopSearchInputProps = {
 export function StopSearchInput({
   value,
   onChangeText,
+  onFocus,
   onClear,
   placeholder = MOBILE_TEXTS.stops.searchPlaceholder,
   accessibilityLabel = MOBILE_TEXTS.stops.searchAccessibilityLabel,
@@ -49,6 +51,7 @@ export function StopSearchInput({
       <TextInput
         value={value}
         onChangeText={onChangeText}
+        onFocus={onFocus}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
         accessibilityLabel={accessibilityLabel}

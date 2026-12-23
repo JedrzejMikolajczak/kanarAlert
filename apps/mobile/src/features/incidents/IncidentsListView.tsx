@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
   listContent: {
     padding: spacing.md,
     gap: spacing.sm,
-    paddingBottom: spacing.xxl,
+    paddingBottom: 88,
   },
   emptyContainer: {
     flex: 1,
