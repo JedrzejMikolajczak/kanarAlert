@@ -6,6 +6,7 @@ export default defineConfig({
       'packages/*/src/**/*.test.{ts,tsx}',
       'apps/*/src/**/*.test.{ts,tsx}',
       'apps/*/app/**/*.test.{ts,tsx}',
+      'scripts/demo*.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', '**/.expo/**'],
   },

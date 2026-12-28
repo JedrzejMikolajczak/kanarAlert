@@ -10,6 +10,7 @@
     "dev:mobile": "npm --workspace=@kanaralert/mobile run dev",
     "dev:admin": "npm --workspace=@kanaralert/admin run dev",
     "gtfs:import": "npm --workspace=@kanaralert/api run gtfs:import",
+    "demo": "node -e \"const fs=require('node:fs');if(!fs.existsSync('node_modules')||!fs.existsSync('node_modules/tsx')){console.error('Brak katalogu node_modules. Uruchom najpierw: npm ci');process.exit(1);}\" && node --import tsx scripts/demo.ts",
     "demo:reset": "tsx scripts/demo-reset.ts",
     "smoke": "node --import tsx scripts/smoke.ts",
     "load": "node --import tsx scripts/load.ts",

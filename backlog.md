@@ -750,7 +750,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | DONE | Gemini / Claude |
 | T27 | Wygląd: panel moderatora | T21 | DONE | Gemini / Claude |
 | T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | DONE | Gemini / Claude |
-| T29 | Demo jednym poleceniem | T22, T23 | TODO | |
+| T29 | Demo jednym poleceniem | T22, T23 | DONE | Gemini / Claude |
 | T30 | Planuj: świeże położenie i godziny | T26 | TODO | |
 | T31 | Mapa i Zgłoś: aktualny przystanek | T28 | TODO | |
 
@@ -958,3 +958,9 @@ Zrobione: Wygląd Mapy, karty, listy i arkusza przystanku, arkusza „Zgłoś”
 Sprawdzone: `npm ci && npm run check` → 350/350; symulator iPhone 17e, mocki (reviewer, runda 4): Mapa, Konto, logowanie, rejestracja, regulamin, arkusz „Zgłoś” z 6 kafelkami bez przewijania, Mapa z 3 filtrami przy large i accessibility-large (stany wymuszone tymczasowo w kodzie i cofnięte); karta, lista, arkusz przystanku i pasek „Cofnij” na zrzutach „after” od Gemini, szczegóły podróży na zrzutach z rundy 3; 2 dotknięcia potwierdzone przeglądem kodu. Na fizycznym telefonie nie sprawdzano.
 Odstępstwa od planu: poza listą plików zmienione `planner/JourneyDetailsScreenView.tsx` (przypomnienie o bilecie widoczne po „Rozpocznij podróż”), `departures/DeparturesScreenView.tsx` (bez wersalików w nagłówku sekcji) i `packages/shared/src/texts.ts` (dwie etykiety filtrów); przy włączonych filtrach pod rzędem filtrów pojawia się drugi rząd z chipami; usunięte placeholdery pól hasła.
 Następny agent musi wiedzieć: wartości `minHeight` w features/{incidents,report,auth,ticket} dla elementów dotykowych nie schodzą poniżej `MIN_TOUCH_TARGET`; pinezki na Androidzie, gesty i VoiceOver do sprawdzenia na urządzeniach w T24.
+
+### 2026-12-28 · T29 · Gemini, review: Claude
+Zrobione: `npm run demo` (opcje `--admin`, `--ip`, `--api-port`, `--app-port`, `--admin-port`) tworzy brakujący `.env`, importuje GTFS, wykrywa adres IP, uruchamia API, opcjonalnie panel i Expo z kodem QR; uzupełniony `.env.example`; testy w `scripts/demo.test.ts`.
+Sprawdzone: `npm ci && npm run check` (364/364); świeży klon: `npm ci`, demo z `--admin` w prawdziwym TTY (import GTFS, `/health` 200, QR), `Ctrl+C` bez pozostałych procesów i portów; drugi start nie zmienia `.env`; paczka Metro przy starym `apps/mobile/.env` i dwóch różnych `--ip` daje w działaniu nowy adres i mocki=0; komunikaty: zajęte porty (3), błędny `--ip`, brak i uszkodzony GTFS, niepełny `.env`, brak sieci (podstawione interfejsy), brak `node_modules`. Nie skanowano kodu QR telefonem.
+Odstępstwa od planu: jedna linia w `vitest.config.mts`, żeby `npm run check` obejmował testy `scripts/demo*.test.ts`.
+Następny agent musi wiedzieć: do README (T24): demo uruchamia `npm run demo`; logi w `.agent/demo-api.log` i `.agent/demo-admin.log`; stary adres z `apps/mobile/.env` nadal widać w paczce, ale zmienne procesu go nadpisują; panel słucha tylko na `localhost`.
