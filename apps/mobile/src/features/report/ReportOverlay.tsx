@@ -3,7 +3,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type Incident } from '@kanaralert/shared';
 import { useFocusEffect, useSegments } from 'expo-router';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import {
+  colors,
+  elevation,
+  radii,
+  REPORT_FAB_BOTTOM_OFFSET,
+  REPORT_FAB_HEIGHT,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
 import { useIsReportFabSuppressed } from './reportFabSuppression';
 import { ReportSheetModal } from './ReportSheetModal';
 import { ReportUndoBar } from './ReportUndoBar';
@@ -63,16 +72,18 @@ export function ReportOverlay({ tabBarHeight, ticketReminderSlot }: ReportOverla
               ]}
             >
               {flow.isSubmitting ? (
-                <ActivityIndicator size="small" color={colors.textOnPrimary} />
+                <ActivityIndicator size="small" color={colors.textOnAccent} />
               ) : (
                 <Ionicons
                   name="megaphone-outline"
                   size={20}
-                  color={colors.textOnPrimary}
+                  color={colors.textOnAccent}
                   accessibilityElementsHidden
                 />
               )}
-              <Text style={styles.fabText}>{MOBILE_TEXTS.report.fabLabel}</Text>
+              <Text maxFontSizeMultiplier={1.35} style={styles.fabText}>
+                {MOBILE_TEXTS.report.fabLabel}
+              </Text>
             </Pressable>
           </View>
         ) : null}
@@ -121,32 +132,28 @@ const styles = StyleSheet.create({
   },
   fabRow: {
     alignItems: 'flex-end',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: REPORT_FAB_BOTTOM_OFFSET,
   },
   fab: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: MIN_TOUCH_TARGET + 4,
+    minHeight: REPORT_FAB_HEIGHT,
     paddingHorizontal: spacing.lg,
     borderRadius: radii.full,
-    backgroundColor: colors.primary,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
-    shadowRadius: 6,
-    elevation: 6,
+    backgroundColor: colors.accent,
+    ...elevation.fab,
   },
   fabDisabled: {
     opacity: 0.7,
   },
   fabPressed: {
-    backgroundColor: colors.primaryPressed,
+    backgroundColor: colors.accentPressed,
   },
   fabText: {
     ...typography.bodyBold,
-    color: colors.textOnPrimary,
+    color: colors.textOnAccent,
   },
 });

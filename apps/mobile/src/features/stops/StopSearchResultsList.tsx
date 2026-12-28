@@ -7,7 +7,15 @@ import {
 } from '@kanaralert/shared';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { EmptyState, ErrorState, LineBadge, LoadingState } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import {
+  colors,
+  MIN_TOUCH_TARGET,
+  radii,
+  REPORT_FAB_CLEARANCE,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
 
 export type StopListItem = StopGroup & {
   distanceM?: number;
@@ -33,10 +41,13 @@ export type StopSearchResultsListProps = {
   maxVisibleLines?: number;
 };
 
-const DEFAULT_MAX_VISIBLE_LINES = 8;
+const DEFAULT_MAX_VISIBLE_LINES = 6;
 
 export function formatDistanceLabel(distanceM: number): string {
   const rounded = Math.round(distanceM);
+  if (rounded < 20) {
+    return '< 20 m';
+  }
   if (rounded < 1000) {
     return `${rounded} m`;
   }
@@ -53,6 +64,37 @@ function buildStopRowAccessibilityLabel(stop: StopListItem): string {
     parts.push(`${MOBILE_TEXTS.stops.linesPrefix}: ${stop.lines.join(', ')}`);
   }
   return parts.join(', ');
+}
+
+function partitionVisibleLines(
+  lines: readonly string[],
+  maxVisibleLines: number,
+  lineStyles?: LineStyleLookup,
+): {
+  tramLines: string[];
+  busLines: string[];
+  otherLines: string[];
+  hiddenCount: number;
+} {
+  const visible = lines.slice(0, maxVisibleLines);
+  const hiddenCount = Math.max(0, lines.length - visible.length);
+
+  const tramLines: string[] = [];
+  const busLines: string[] = [];
+  const otherLines: string[] = [];
+
+  for (const line of visible) {
+    const mode = lineStyles?.get(line)?.mode;
+    if (mode === 'tram') {
+      tramLines.push(line);
+    } else if (mode === 'bus') {
+      busLines.push(line);
+    } else {
+      otherLines.push(line);
+    }
+  }
+
+  return { tramLines, busLines, otherLines, hiddenCount };
 }
 
 export function StopSearchResultsList({
@@ -91,8 +133,11 @@ export function StopSearchResultsList({
       contentContainerStyle={styles.listContent}
       ItemSeparatorComponent={() => <View style={styles.separator} />}
       renderItem={({ item }) => {
-        const visibleLines = item.lines.slice(0, maxVisibleLines);
-        const hiddenCount = Math.max(0, item.lines.length - visibleLines.length);
+        const { tramLines, busLines, otherLines, hiddenCount } = partitionVisibleLines(
+          item.lines,
+          maxVisibleLines,
+          lineStyles,
+        );
 
         return (
           <Pressable
@@ -104,36 +149,86 @@ export function StopSearchResultsList({
           >
             <View style={styles.rowMain}>
               <View style={styles.headerRow}>
-                <Text style={styles.stopName}>{item.name}</Text>
+                <Text style={styles.stopName} numberOfLines={2}>
+                  {item.name}
+                </Text>
                 {item.distanceM !== undefined ? (
                   <Text style={styles.distance}>{formatDistanceLabel(item.distanceM)}</Text>
                 ) : null}
               </View>
-              {visibleLines.length > 0 ? (
+
+              {item.lines.length > 0 ? (
                 <View style={styles.linesWrap}>
-                  {visibleLines.map((line) => {
-                    const lineInfo = lineStyles?.get(line);
+                  {tramLines.length > 0 ? (
+                    <View style={styles.modeGroup}>
+                      <Ionicons
+                        name="train-outline"
+                        size={14}
+                        color={colors.textMuted}
+                        accessibilityElementsHidden
+                      />
+                      {tramLines.map((line) => {
+                        const info = lineStyles?.get(line);
+                        return (
+                          <LineBadge
+                            key={line}
+                            line={line}
+                            color={info?.color}
+                            mode="tram"
+                            size="sm"
+                          />
+                        );
+                      })}
+                    </View>
+                  ) : null}
+
+                  {busLines.length > 0 ? (
+                    <View style={styles.modeGroup}>
+                      <Ionicons
+                        name="bus-outline"
+                        size={14}
+                        color={colors.textMuted}
+                        accessibilityElementsHidden
+                      />
+                      {busLines.map((line) => {
+                        const info = lineStyles?.get(line);
+                        return (
+                          <LineBadge
+                            key={line}
+                            line={line}
+                            color={info?.color}
+                            mode="bus"
+                            size="sm"
+                          />
+                        );
+                      })}
+                    </View>
+                  ) : null}
+
+                  {otherLines.map((line) => {
+                    const info = lineStyles?.get(line);
                     return (
                       <LineBadge
                         key={line}
                         line={line}
-                        color={lineInfo?.color}
-                        mode={lineInfo?.mode}
+                        color={info?.color}
+                        mode={info?.mode}
                         size="sm"
                       />
                     );
                   })}
+
                   {hiddenCount > 0 ? (
-                    <View style={styles.moreBadge}>
-                      <Text style={styles.moreBadgeText}>+{hiddenCount}</Text>
-                    </View>
+                    <Text maxFontSizeMultiplier={1.3} style={styles.moreCount}>
+                      +{hiddenCount}
+                    </Text>
                   ) : null}
                 </View>
               ) : null}
             </View>
             <Ionicons
               name="chevron-forward"
-              size={20}
+              size={18}
               color={colors.textMuted}
               accessibilityElementsHidden
             />
@@ -146,10 +241,10 @@ export function StopSearchResultsList({
 
 const styles = StyleSheet.create({
   listContent: {
-    paddingBottom: 88,
+    paddingBottom: REPORT_FAB_CLEARANCE,
   },
   separator: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
     backgroundColor: colors.borderSubtle,
   },
   row: {
@@ -158,7 +253,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     minHeight: MIN_TOUCH_TARGET + 12,
     paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: SCREEN_PADDING,
     gap: spacing.sm,
     backgroundColor: colors.background,
   },
@@ -167,7 +262,7 @@ const styles = StyleSheet.create({
   },
   rowMain: {
     flex: 1,
-    flexShrink: 1,
+    minWidth: 0,
     gap: spacing.xs + 2,
   },
   headerRow: {
@@ -180,29 +275,34 @@ const styles = StyleSheet.create({
     ...typography.subheading,
     color: colors.textPrimary,
     flex: 1,
-    flexShrink: 1,
+    minWidth: 0,
   },
   distance: {
-    ...typography.caption,
-    fontWeight: '600',
-    color: colors.textSecondary,
+    ...typography.timeCaption,
+    color: colors.textMuted,
+    flexShrink: 0,
   },
   linesWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.xs,
+    columnGap: spacing.sm,
+    rowGap: spacing.xs,
     alignItems: 'center',
   },
-  moreBadge: {
-    minHeight: 24,
-    paddingHorizontal: spacing.xs + 2,
+  modeGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  moreCount: {
+    ...typography.label,
+    fontVariant: ['tabular-nums'],
+    color: colors.textSecondary,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
     borderRadius: radii.sm,
     backgroundColor: colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moreBadgeText: {
-    ...typography.label,
-    color: colors.textSecondary,
+    overflow: 'hidden',
   },
 });

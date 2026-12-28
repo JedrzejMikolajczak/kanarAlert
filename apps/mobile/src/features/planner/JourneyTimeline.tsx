@@ -3,7 +3,7 @@ import { MOBILE_TEXTS, type Journey, type RideLeg, type WalkLeg } from '@kanaral
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LineBadge } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { formatDistance, formatDuration, formatStopsCount } from './plannerFormatting';
 import {
   formatWarsawDateShort,
@@ -24,7 +24,7 @@ function DayBadge({ baseIso, targetIso }: { baseIso: string; targetIso: string }
   const dateShort = formatWarsawDateShort(targetIso);
   return (
     <View style={styles.dayBadge}>
-      <Text style={styles.dayBadgeText}>
+      <Text maxFontSizeMultiplier={1.3} style={styles.dayBadgeText}>
         {MOBILE_TEXTS.planner.card.nextDayBadge}
         {dateShort ? ` (${dateShort})` : ''}
       </Text>
@@ -41,17 +41,17 @@ function legDurationSeconds(departAt: string, arriveAt: string): number {
   return Math.round((end - start) / 1000);
 }
 
-function WalkLegCard({ leg, journeyDepartAt }: { leg: WalkLeg; journeyDepartAt: string }) {
+function WalkLegSection({ leg, journeyDepartAt }: { leg: WalkLeg; journeyDepartAt: string }) {
   const durationS = legDurationSeconds(leg.departAt, leg.arriveAt);
 
   return (
-    <View style={styles.walkCard}>
+    <View style={styles.walkSection}>
       <View style={styles.legHeader}>
         <View style={styles.walkBadge}>
           <Ionicons
             name="walk-outline"
-            size={18}
-            color={colors.textPrimary}
+            size={16}
+            color={colors.textSecondary}
             accessibilityElementsHidden
           />
           <Text style={styles.walkTitle}>{MOBILE_TEXTS.planner.details.walkLegTitle}</Text>
@@ -81,16 +81,16 @@ function WalkLegCard({ leg, journeyDepartAt }: { leg: WalkLeg; journeyDepartAt: 
   );
 }
 
-function RideLegCard({ leg, journeyDepartAt }: { leg: RideLeg; journeyDepartAt: string }) {
+function RideLegSection({ leg, journeyDepartAt }: { leg: RideLeg; journeyDepartAt: string }) {
   const [expanded, setExpanded] = useState(false);
   const durationS = legDurationSeconds(leg.departAt, leg.arriveAt);
   const intermediateStops = leg.stops.length > 2 ? leg.stops.slice(1, -1) : [];
 
   return (
-    <View style={styles.rideCard}>
+    <View style={styles.rideSection}>
       <View style={styles.legHeader}>
         <LineBadge line={leg.line} mode={leg.mode} color={leg.color} size="md" />
-        <Text style={styles.headsignText}>
+        <Text style={styles.headsignText} numberOfLines={2}>
           {MOBILE_TEXTS.planner.details.directionPrefix} {leg.headsign}
         </Text>
       </View>
@@ -122,7 +122,7 @@ function RideLegCard({ leg, journeyDepartAt }: { leg: RideLeg; journeyDepartAt: 
             <Ionicons
               name={expanded ? 'chevron-up' : 'chevron-down'}
               size={16}
-              color={colors.primary}
+              color={colors.textSecondary}
               accessibilityElementsHidden
             />
             <Text style={styles.toggleStopsText}>
@@ -162,9 +162,9 @@ export function JourneyTimeline({ journey }: JourneyTimelineProps) {
     <View style={styles.container}>
       {journey.legs.map((leg, index) =>
         leg.kind === 'walk' ? (
-          <WalkLegCard key={`walk-${index}`} leg={leg} journeyDepartAt={journey.departAt} />
+          <WalkLegSection key={`walk-${index}`} leg={leg} journeyDepartAt={journey.departAt} />
         ) : (
-          <RideLegCard
+          <RideLegSection
             key={`ride-${leg.line}-${leg.departAt}-${index}`}
             leg={leg}
             journeyDepartAt={journey.departAt}
@@ -177,23 +177,23 @@ export function JourneyTimeline({ journey }: JourneyTimelineProps) {
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderSubtle,
   },
-  walkCard: {
+  walkSection: {
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderStyle: 'dashed',
-    borderRadius: radii.lg,
-    padding: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
     gap: spacing.sm,
   },
-  rideCard: {
+  rideSection: {
     backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    padding: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
     gap: spacing.sm,
   },
   legHeader: {
@@ -218,17 +218,19 @@ const styles = StyleSheet.create({
   headsignText: {
     ...typography.body,
     color: colors.textSecondary,
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
   },
   stopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'baseline',
     gap: spacing.md,
   },
   timeText: {
-    ...typography.bodyBold,
+    ...typography.timeRegular,
     color: colors.textPrimary,
-    minWidth: 52,
+    minWidth: 54,
+    flexShrink: 0,
   },
   stopInfo: {
     flex: 1,
@@ -261,7 +263,7 @@ const styles = StyleSheet.create({
     color: colors.warning,
   },
   intermediateSection: {
-    marginLeft: 52 + spacing.md,
+    marginLeft: 54 + spacing.md,
     gap: spacing.xs,
   },
   toggleStopsBtn: {
@@ -272,28 +274,29 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   toggleStopsBtnPressed: {
-    opacity: 0.7,
+    opacity: 0.65,
   },
   toggleStopsText: {
     ...typography.caption,
-    color: colors.primary,
+    color: colors.textSecondary,
     fontWeight: '600',
   },
   intermediateList: {
     borderLeftWidth: 2,
-    borderLeftColor: colors.border,
+    borderLeftColor: colors.borderSubtle,
     paddingLeft: spacing.md,
     gap: spacing.xs,
   },
   intermediateRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'baseline',
     gap: spacing.sm,
   },
   intermediateTime: {
-    ...typography.caption,
+    ...typography.timeCaption,
     color: colors.textMuted,
-    minWidth: 42,
+    minWidth: 44,
+    flexShrink: 0,
   },
   intermediateName: {
     ...typography.caption,
@@ -304,6 +307,6 @@ const styles = StyleSheet.create({
   directDurationText: {
     ...typography.caption,
     color: colors.textMuted,
-    marginLeft: 52 + spacing.md,
+    marginLeft: 54 + spacing.md,
   },
 });

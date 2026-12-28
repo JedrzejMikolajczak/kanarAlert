@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useApi, useLocation, useStickyQueryState } from '../../api';
 import { ScreenContainer } from '../../components';
 import { StopSearchInput, StopSearchResultsList, useStopSearch } from '../stops';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { DepartureBoard } from './DepartureBoard';
 import { shouldUpdateNearbyCoords } from './departuresLogic';
 import { useLinesMap } from './useLinesMap';
@@ -76,9 +76,11 @@ export function DeparturesScreenView() {
   return (
     <ScreenContainer>
       <View style={styles.topBar}>
-        <Text accessibilityRole="header" style={styles.title}>
-          {MOBILE_TEXTS.departures.title}
-        </Text>
+        {!selectedStop || isSearching ? (
+          <Text accessibilityRole="header" style={styles.title}>
+            {MOBILE_TEXTS.departures.title}
+          </Text>
+        ) : null}
         <StopSearchInput
           value={search.query}
           onChangeText={search.setQuery}
@@ -115,7 +117,7 @@ export function DeparturesScreenView() {
               {MOBILE_TEXTS.departures.nearbyTitle}
             </Text>
             {location.source === 'demo' ? (
-              <Text style={styles.locationBadgeText}>{MOBILE_TEXTS.location.statusDemo}</Text>
+              <Text style={styles.locationBadgeText}>{MOBILE_TEXTS.departures.sourceDemo}</Text>
             ) : null}
           </View>
 
@@ -124,7 +126,7 @@ export function DeparturesScreenView() {
               <View style={styles.locationCardHeader}>
                 <Ionicons
                   name="location-outline"
-                  size={20}
+                  size={18}
                   color={colors.textSecondary}
                   accessibilityElementsHidden
                 />
@@ -141,7 +143,7 @@ export function DeparturesScreenView() {
                   pressed && styles.refreshLocationButtonPressed,
                 ]}
               >
-                <Text style={styles.refreshLocationText}>
+                <Text maxFontSizeMultiplier={1.35} style={styles.refreshLocationText}>
                   {MOBILE_TEXTS.location.refreshAction}
                 </Text>
               </Pressable>
@@ -175,12 +177,12 @@ export function DeparturesScreenView() {
 
 const styles = StyleSheet.create({
   topBar: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
     gap: spacing.sm,
     backgroundColor: colors.background,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderSubtle,
   },
   title: {
@@ -191,25 +193,30 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sectionHeader: {
-    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SCREEN_PADDING,
     paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-    gap: 2,
+    paddingBottom: spacing.xs,
+    gap: spacing.sm,
   },
   sectionTitle: {
-    ...typography.heading,
-    color: colors.textPrimary,
+    ...typography.label,
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
   },
   locationBadgeText: {
-    ...typography.caption,
-    color: colors.textMuted,
+    ...typography.label,
+    color: colors.warning,
   },
   locationCard: {
-    margin: spacing.lg,
+    margin: SCREEN_PADDING,
     padding: spacing.lg,
     borderRadius: radii.md,
     backgroundColor: colors.surface,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderSubtle,
     gap: spacing.md,
   },
@@ -222,7 +229,7 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textSecondary,
     flex: 1,
-    flexShrink: 1,
+    minWidth: 0,
   },
   refreshLocationButton: {
     alignSelf: 'flex-start',
@@ -230,14 +237,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.primary,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.background,
     justifyContent: 'center',
   },
   refreshLocationButtonPressed: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceMuted,
   },
   refreshLocationText: {
     ...typography.bodyBold,
-    color: colors.primary,
+    color: colors.textPrimary,
   },
 });

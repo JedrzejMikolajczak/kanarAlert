@@ -711,7 +711,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T23 | Smoke i obciążenie | T22 | DONE | Gemini / Claude |
 | T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28 | TODO | |
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
-| T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | TODO | |
+| T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | DONE | Gemini / Claude |
 | T27 | Wygląd: panel moderatora | T21 | DONE | Gemini / Claude |
 | T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | TODO | |
 
@@ -907,3 +907,9 @@ Zrobione: Panel moderatora w kierunku wizualnym z sekcji 6 (logowanie, tabela, f
 Sprawdzone: `npm ci && npm run check` → 0 (350 testów), build panelu → 0; własny przebieg Playwright na tymczasowym API (`DEMO_MODE=1`) i Vite: szerokości 390–1280 px (13 punktów) bez przewijania w poziomie i bez treści wystającej z komórek; Tab z widocznym fokusem 2 px, okna: fokus na „Anuluj”, Escape wraca na „Usuń”; brak tekstów poniżej 4,5:1; stany ładowania i braku sieci; krok 10: usunięte zgłoszenie znika z publicznego API, zablokowane konto dostaje 403; zrzuty przed i po obejrzane.
 Odstępstwa od planu: zmienione i dodane teksty `ADMIN_TEXTS` w `packages/shared/src/texts.ts` (poza `apps/admin/**`).
 Następny agent musi wiedzieć: przy 960–1023 px linia „Wygasa” i przyciski w wierszu zawijają się (celowo, nic nie jest ucięte); zniknięcie pinezki na telefonie (krok 10) sprawdzono tylko przez publiczne API, pełne przejście na urządzeniach należy do T24.
+
+### 2026-12-28 · T26 · Gemini, review: Claude
+Zrobione: Nowy wygląd z sekcji 6 w motywie (neutralne szarości, `#17191C`, żółty akcent tylko na „Zgłoś”, role `time*` z `tabular-nums`, `REPORT_FAB_CLEARANCE`), we wspólnych komponentach oraz na Planuj, Szczegółach połączenia i Odjazdach.
+Sprawdzone: reviewer: `npm ci && npm run check` (350/350); na iPhonie 17e z własnym API i Metro na tymczasowych portach: formularz Planuj i 3,5 połączenia przy zwykłej czcionce, formularz i 2 połączenia przy `accessibility-large` („Os. Sobieskiego” w całości), lista przystanków, pasek „Cofnij” (biały przycisk odcięty od ciemnego paska); brak starego niebieskiego w kodzie aplikacji; obejrzane zrzuty Gemini przed i po (tablica odjazdów, szczegóły, błąd, offline).
+Odstępstwa od planu: Poza polem „Pliki” zmieniono `features/report/ReportOverlay.tsx` (kolory i stałe przycisku „Zgłoś”) i `features/report/ReportUndoBar.tsx` (kontrast „Cofnij”).
+Następny agent musi wiedzieć: T28: przy `accessibility-large` pasek „Zgłoszono” łamie tytuł w środku słów („Zgłoszo/no”, „Politech/nika”) i zajmuje większość ekranu, bo przyciski stoją obok tekstu. Tablica odjazdów przy tej czcionce mieści ok. 3 wiersze. Zrzut `after-large-plan-results.png` w raporcie Gemini pochodzi sprzed poprawki pola.

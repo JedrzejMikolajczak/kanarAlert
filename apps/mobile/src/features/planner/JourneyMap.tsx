@@ -84,7 +84,7 @@ export function JourneyMap({ journey }: JourneyMapProps) {
               <Polyline
                 key={`walk-${index}`}
                 coordinates={coords}
-                strokeColor="#475569"
+                strokeColor={colors.textSecondary}
                 strokeWidth={4}
                 lineDashPattern={[6, 6]}
                 lineCap="round"
@@ -131,10 +131,10 @@ export function JourneyMap({ journey }: JourneyMapProps) {
 
 const styles = StyleSheet.create({
   mapContainer: {
-    height: 240,
-    borderRadius: radii.lg,
+    height: 220,
+    borderRadius: radii.md,
     overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     backgroundColor: colors.surfaceMuted,
   },

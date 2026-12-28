@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { MOBILE_TEXTS, type Departure } from '@kanaralert/shared';
+import type { Departure } from '@kanaralert/shared';
 import { StyleSheet, Text, View } from 'react-native';
 import { LineBadge } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, SCREEN_PADDING, spacing, typography } from '../../theme';
 import {
   buildDepartureAccessibilityLabel,
   formatDelayMinutes,
@@ -20,49 +20,42 @@ export type DepartureRowProps = {
   lineColor?: string | null;
 };
 
-type SourceBadgeTheme = {
-  backgroundColor: string;
-  borderColor: string;
+type SourceMetaStyle = {
   textColor: string;
-  iconName: keyof typeof Ionicons.glyphMap;
+  iconName: keyof typeof Ionicons.glyphMap | null;
 };
 
 /**
- * „demo” nigdy nie może wyglądać jak „na żywo”:
+ * Rozróżnienie źródła danych odjazdu rozpoznawalne także bez koloru (ikona + etykieta):
  * - na żywo: zielony akcent + ikona radio,
  * - demo: bursztynowy akcent + ikona flask,
- * - rozkład: neutralny szary + ikona kalendarza/zegara.
+ * - rozkład: spokojny tekst bez zbędnej plakietki.
  */
-const SOURCE_BADGE_THEMES: Readonly<Record<DepartureDataSource, SourceBadgeTheme>> = {
+const SOURCE_META_STYLES: Readonly<Record<DepartureDataSource, SourceMetaStyle>> = {
   live: {
-    backgroundColor: colors.successSoft,
-    borderColor: colors.successBorder,
     textColor: colors.success,
     iconName: 'radio-outline',
   },
   demo: {
-    backgroundColor: colors.warningSoft,
-    borderColor: colors.warningBorder,
     textColor: colors.warning,
     iconName: 'flask-outline',
   },
   schedule: {
-    backgroundColor: colors.surfaceMuted,
-    borderColor: colors.borderSubtle,
-    textColor: colors.textSecondary,
-    iconName: 'calendar-outline',
+    textColor: colors.textMuted,
+    iconName: null,
   },
 };
 
 export function DepartureRow({ departure, countdown, demoMode, lineColor }: DepartureRowProps) {
   const source = resolveDepartureDataSource(departure.realtime, demoMode);
   const sourceLabel = getDepartureDataSourceLabel(source);
-  const sourceTheme = SOURCE_BADGE_THEMES[source];
+  const sourceStyle = SOURCE_META_STYLES[source];
 
   const scheduledTimeHHMM = formatTimeWarsaw(departure.scheduledAt);
   const expectedTimeHHMM = formatTimeWarsaw(departure.expectedAt);
   const delayLabel = formatDelayMinutes(departure.delayS);
   const isDelayed = delayLabel !== null && !delayLabel.startsWith('-');
+  const isEarly = delayLabel !== null && delayLabel.startsWith('-');
 
   const accessibilityLabel = buildDepartureAccessibilityLabel({
     departure,
@@ -81,7 +74,13 @@ export function DepartureRow({ departure, countdown, demoMode, lineColor }: Depa
       style={styles.row}
     >
       <View style={styles.badgeColumn}>
-        <LineBadge line={departure.line} color={lineColor} mode={departure.mode} size="md" />
+        <LineBadge
+          line={departure.line}
+          color={lineColor}
+          mode={departure.mode}
+          size="md"
+          fixedWidth={52}
+        />
       </View>
 
       <View style={styles.mainColumn}>
@@ -90,43 +89,44 @@ export function DepartureRow({ departure, countdown, demoMode, lineColor }: Depa
         </Text>
 
         <View style={styles.metaRow}>
-          <View
-            style={[
-              styles.sourceBadge,
-              {
-                backgroundColor: sourceTheme.backgroundColor,
-                borderColor: sourceTheme.borderColor,
-              },
-            ]}
-          >
-            <Ionicons
-              name={sourceTheme.iconName}
-              size={12}
-              color={sourceTheme.textColor}
-              accessibilityElementsHidden
-            />
-            <Text style={[styles.sourceBadgeText, { color: sourceTheme.textColor }]}>
-              {sourceLabel}
-            </Text>
+          <View style={styles.sourceWrap}>
+            {sourceStyle.iconName ? (
+              <Ionicons
+                name={sourceStyle.iconName}
+                size={13}
+                color={sourceStyle.textColor}
+                accessibilityElementsHidden
+              />
+            ) : null}
+            <Text style={[styles.sourceText, { color: sourceStyle.textColor }]}>{sourceLabel}</Text>
           </View>
 
           {delayLabel !== null ? (
-            <View style={styles.delayWrap}>
-              <Text style={styles.scheduledText}>
-                {MOBILE_TEXTS.departures.scheduledPrefix} {scheduledTimeHHMM}
-              </Text>
-              <Text style={[styles.delayText, isDelayed ? styles.delayLate : styles.delayEarly]}>
+            <>
+              <Text style={styles.metaDot}>·</Text>
+              <Text style={styles.scheduledText}>{scheduledTimeHHMM}</Text>
+              <Text
+                style={[
+                  styles.delayText,
+                  isDelayed && styles.delayLate,
+                  isEarly && styles.delayEarly,
+                ]}
+              >
                 {delayLabel}
               </Text>
-            </View>
+            </>
           ) : countdown.isRelative ? (
-            <Text style={styles.scheduledText}>{expectedTimeHHMM}</Text>
+            <>
+              <Text style={styles.metaDot}>·</Text>
+              <Text style={styles.scheduledText}>{expectedTimeHHMM}</Text>
+            </>
           ) : null}
         </View>
       </View>
 
       <View style={styles.timeColumn}>
         <Text
+          maxFontSizeMultiplier={1.4}
           style={[
             styles.countdownText,
             countdown.kind === 'now' && styles.countdownNow,
@@ -144,20 +144,19 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: MIN_TOUCH_TARGET + 16,
+    minHeight: MIN_TOUCH_TARGET + 12,
     paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: SCREEN_PADDING,
     gap: spacing.md,
     backgroundColor: colors.background,
   },
   badgeColumn: {
-    alignSelf: 'flex-start',
-    paddingTop: 2,
+    flexShrink: 0,
   },
   mainColumn: {
     flex: 1,
-    flexShrink: 1,
-    gap: spacing.xs + 2,
+    minWidth: 0,
+    gap: 2,
   },
   headsign: {
     ...typography.subheading,
@@ -168,32 +167,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: spacing.xs + 2,
-  },
-  sourceBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: spacing.xs + 2,
-    paddingVertical: 2,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-  },
-  sourceBadgeText: {
-    ...typography.label,
-  },
-  delayWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
     gap: spacing.xs,
   },
-  scheduledText: {
+  sourceWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  sourceText: {
     ...typography.caption,
+    fontWeight: '600',
+  },
+  metaDot: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+  scheduledText: {
+    ...typography.timeCaption,
     color: colors.textSecondary,
   },
   delayText: {
-    ...typography.label,
+    ...typography.timeCaption,
     fontWeight: '700',
   },
   delayLate: {
@@ -206,16 +200,14 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'center',
     flexShrink: 0,
-    maxWidth: 112,
   },
   countdownText: {
-    ...typography.subheading,
-    fontWeight: '700',
+    ...typography.timeDisplay,
     color: colors.textPrimary,
     textAlign: 'right',
   },
   countdownNow: {
-    color: colors.primary,
+    color: colors.textPrimary,
   },
   countdownDelayed: {
     color: colors.danger,

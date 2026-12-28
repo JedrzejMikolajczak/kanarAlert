@@ -87,8 +87,7 @@ export function DepartureTimePicker({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>{MOBILE_TEXTS.planner.departTimeLabel}</Text>
-      <View style={styles.row}>
+      <View style={styles.segmentTrack}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ selected: mode === 'now' }}
@@ -98,19 +97,23 @@ export function DepartureTimePicker({
             onSelectNow();
           }}
           style={({ pressed }) => [
-            styles.chip,
-            mode === 'now' && styles.chipActive,
-            pressed && styles.chipPressed,
+            styles.segment,
+            mode === 'now' && styles.segmentActive,
+            pressed && styles.segmentPressed,
           ]}
         >
           <Ionicons
             name="time-outline"
-            size={18}
-            color={mode === 'now' ? colors.textOnPrimary : colors.textSecondary}
+            size={16}
+            color={mode === 'now' ? colors.textPrimary : colors.textSecondary}
             accessibilityElementsHidden
           />
-          <Text style={[styles.chipText, mode === 'now' && styles.chipTextActive]}>
-            {MOBILE_TEXTS.planner.departNow} ({nowTimeLabel})
+          <Text
+            maxFontSizeMultiplier={1.35}
+            numberOfLines={1}
+            style={[styles.segmentText, mode === 'now' && styles.segmentTextActive]}
+          >
+            {MOBILE_TEXTS.planner.departNow} {nowTimeLabel}
           </Text>
         </Pressable>
 
@@ -124,20 +127,24 @@ export function DepartureTimePicker({
           }
           onPress={openPicker}
           style={({ pressed }) => [
-            styles.chip,
-            mode === 'custom' && styles.chipActive,
-            pressed && styles.chipPressed,
+            styles.segment,
+            mode === 'custom' && styles.segmentActive,
+            pressed && styles.segmentPressed,
           ]}
         >
           <Ionicons
             name="calendar-outline"
-            size={18}
-            color={mode === 'custom' ? colors.textOnPrimary : colors.textSecondary}
+            size={16}
+            color={mode === 'custom' ? colors.textPrimary : colors.textSecondary}
             accessibilityElementsHidden
           />
-          <Text style={[styles.chipText, mode === 'custom' && styles.chipTextActive]}>
+          <Text
+            maxFontSizeMultiplier={1.35}
+            numberOfLines={1}
+            style={[styles.segmentText, mode === 'custom' && styles.segmentTextActive]}
+          >
             {resolvedCustom
-              ? `${resolvedCustom.dayLabel} (${resolvedCustom.dateLabel}), ${resolvedCustom.timeLabel}`
+              ? `${resolvedCustom.dayLabel}, ${resolvedCustom.timeLabel}`
               : MOBILE_TEXTS.planner.departCustom}
           </Text>
         </Pressable>
@@ -173,7 +180,9 @@ export function DepartureTimePicker({
               onPress={() => setIsPickerOpen(false)}
               style={({ pressed }) => [styles.iosSecondaryBtn, pressed && styles.iosBtnPressed]}
             >
-              <Text style={styles.iosSecondaryLabel}>{MOBILE_TEXTS.planner.timePickerCancel}</Text>
+              <Text maxFontSizeMultiplier={1.3} style={styles.iosSecondaryLabel}>
+                {MOBILE_TEXTS.planner.timePickerCancel}
+              </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -181,7 +190,9 @@ export function DepartureTimePicker({
               onPress={handleIosConfirm}
               style={({ pressed }) => [styles.iosPrimaryBtn, pressed && styles.iosBtnPressed]}
             >
-              <Text style={styles.iosPrimaryLabel}>{MOBILE_TEXTS.planner.timePickerDone}</Text>
+              <Text maxFontSizeMultiplier={1.3} style={styles.iosPrimaryLabel}>
+                {MOBILE_TEXTS.planner.timePickerDone}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -194,42 +205,46 @@ const styles = StyleSheet.create({
   container: {
     gap: spacing.xs,
   },
-  label: {
-    ...typography.label,
-    color: colors.textSecondary,
-  },
-  row: {
+  segmentTrack: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: spacing.xs,
+    padding: 3,
+    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
   },
-  chip: {
+  segment: {
+    flex: 1,
+    minWidth: 140,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: spacing.xs,
     minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.sm + 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
+  },
+  segmentActive: {
     backgroundColor: colors.background,
+    borderColor: colors.border,
+  },
+  segmentPressed: {
+    opacity: 0.75,
+  },
+  segmentText: {
+    ...typography.caption,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+    color: colors.textSecondary,
     flexShrink: 1,
   },
-  chipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  chipPressed: {
-    opacity: 0.85,
-  },
-  chipText: {
-    ...typography.bodyBold,
+  segmentTextActive: {
     color: colors.textPrimary,
-    flexShrink: 1,
-  },
-  chipTextActive: {
-    color: colors.textOnPrimary,
+    fontWeight: '600',
   },
   iosPickerBox: {
     marginTop: spacing.xs,
@@ -241,8 +256,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   iosPreviewText: {
-    ...typography.bodyBold,
-    color: colors.primary,
+    ...typography.timeRegular,
+    color: colors.textPrimary,
     textAlign: 'center',
   },
   iosActions: {

@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS } from '@kanaralert/shared';
+import { StatusBar } from 'expo-status-bar';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useServerConnection } from '../api';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../theme';
 
 export function OfflineBanner() {
   const { isOffline, retry } = useServerConnection();
@@ -15,6 +16,7 @@ export function OfflineBanner() {
 
   return (
     <View style={[styles.wrapper, { paddingTop: Math.max(insets.top, spacing.sm) }]}>
+      <StatusBar style="light" />
       <View style={styles.content}>
         <View
           accessible
@@ -24,11 +26,13 @@ export function OfflineBanner() {
         >
           <Ionicons
             name="cloud-offline-outline"
-            size={20}
+            size={18}
             color={colors.offlineText}
             accessibilityElementsHidden
           />
-          <Text style={styles.text}>{MOBILE_TEXTS.states.offlineBanner}</Text>
+          <Text style={styles.text} numberOfLines={2}>
+            {MOBILE_TEXTS.states.offlineBanner}
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -38,7 +42,9 @@ export function OfflineBanner() {
           }}
           style={({ pressed }) => [styles.retryButton, pressed && styles.retryButtonPressed]}
         >
-          <Text style={styles.retryLabel}>{MOBILE_TEXTS.states.retry}</Text>
+          <Text maxFontSizeMultiplier={1.3} style={styles.retryLabel}>
+            {MOBILE_TEXTS.states.retry}
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -48,7 +54,7 @@ export function OfflineBanner() {
 const styles = StyleSheet.create({
   wrapper: {
     backgroundColor: colors.offlineBg,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: SCREEN_PADDING,
     paddingBottom: spacing.sm,
   },
   content: {
@@ -65,7 +71,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   text: {
-    ...typography.bodyBold,
+    ...typography.caption,
+    fontWeight: '600',
     color: colors.offlineText,
     flexShrink: 1,
   },

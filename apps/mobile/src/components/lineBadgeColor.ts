@@ -3,10 +3,10 @@ import type { TransportMode } from '@kanaralert/shared';
 const DARK_TEXT_COLOR = '#000000';
 const LIGHT_TEXT_COLOR = '#FFFFFF';
 const WHITE_SURFACE_COLOR = '#FFFFFF';
-const LIGHT_BG_BORDER_COLOR = '#94A3B8';
-const FALLBACK_TRAM_COLOR = '#1D4ED8';
-const FALLBACK_BUS_COLOR = '#475569';
-const FALLBACK_NEUTRAL_COLOR = '#F1F5F9';
+const LIGHT_BG_BORDER_COLOR = '#9BA1A8';
+const FALLBACK_TRAM_COLOR = '#17191C';
+const FALLBACK_BUS_COLOR = '#4F545C';
+const FALLBACK_NEUTRAL_COLOR = '#ECEDEF';
 
 /**
  * Minimalny kontrast tła plakietki z białym tłem ekranu, poniżej którego

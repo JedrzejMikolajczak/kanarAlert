@@ -13,6 +13,8 @@ type StopAutocompleteFieldProps = {
   query: string;
   hasLocation: boolean;
   errorMessage?: string | null;
+  embedded?: boolean;
+  markerKind?: 'origin' | 'destination';
   onChangeQuery: (text: string) => void;
   onSelectStop: (stop: StopGroup) => void;
   onSelectMyLocation: () => void;
@@ -31,6 +33,8 @@ export function StopAutocompleteField({
   query,
   hasLocation,
   errorMessage,
+  embedded = false,
+  markerKind = 'origin',
   onChangeQuery,
   onSelectStop,
   onSelectMyLocation,
@@ -134,33 +138,37 @@ export function StopAutocompleteField({
   const showSuggestionsPanel = isFocused && (showMyLocationOption || listState !== 'hidden');
 
   return (
-    <View style={styles.wrapper}>
-      <Text style={styles.label}>{label}</Text>
+    <View style={embedded ? styles.wrapperEmbedded : styles.wrapper}>
+      {!embedded ? <Text style={styles.label}>{label}</Text> : null}
       <View
         style={[
-          styles.inputRow,
-          isFocused && styles.inputRowFocused,
-          Boolean(errorMessage) && styles.inputRowError,
+          embedded ? styles.inputRowEmbedded : styles.inputRow,
+          !embedded && isFocused && styles.inputRowFocused,
+          !embedded && Boolean(errorMessage) && styles.inputRowError,
+          embedded && isFocused && styles.inputRowEmbeddedFocused,
         ]}
       >
-        <Ionicons
-          name={isMyLocation ? 'locate' : 'location-outline'}
-          size={20}
-          color={isMyLocation ? colors.primary : colors.textSecondary}
-          style={styles.leadingIcon}
-          accessibilityElementsHidden
-        />
+        <View style={styles.leadingWrap} accessibilityElementsHidden>
+          {isMyLocation ? (
+            <Ionicons name="locate" size={18} color={colors.textPrimary} />
+          ) : markerKind === 'origin' ? (
+            <View style={styles.originDot} />
+          ) : (
+            <View style={styles.destinationSquare} />
+          )}
+        </View>
         <TextInput
           value={query}
           onChangeText={handleChangeText}
           onFocus={handleFocus}
           onBlur={handleBlur}
-          placeholder={placeholder}
+          placeholder={embedded ? label : placeholder}
           placeholderTextColor={colors.textMuted}
           autoCorrect={false}
           autoCapitalize="words"
           returnKeyType="search"
           accessibilityLabel={label}
+          maxFontSizeMultiplier={1.35}
           style={[styles.input, isMyLocation && styles.inputMyLocation]}
         />
         {query.length > 0 ? (
@@ -172,7 +180,7 @@ export function StopAutocompleteField({
           >
             <Ionicons
               name="close-circle"
-              size={20}
+              size={18}
               color={colors.textMuted}
               accessibilityElementsHidden
             />
@@ -181,13 +189,16 @@ export function StopAutocompleteField({
       </View>
 
       {errorMessage ? (
-        <Text accessibilityRole="alert" style={styles.errorText}>
+        <Text
+          accessibilityRole="alert"
+          style={[styles.errorText, embedded && styles.errorTextEmbedded]}
+        >
           {errorMessage}
         </Text>
       ) : null}
 
       {showSuggestionsPanel ? (
-        <View style={styles.suggestionsBox}>
+        <View style={[styles.suggestionsBox, embedded && styles.suggestionsBoxEmbedded]}>
           {showMyLocationOption ? (
             <Pressable
               accessibilityRole="button"
@@ -201,7 +212,7 @@ export function StopAutocompleteField({
               <Ionicons
                 name="locate"
                 size={18}
-                color={colors.primary}
+                color={colors.textPrimary}
                 accessibilityElementsHidden
               />
               <View style={styles.suggestionTextWrap}>
@@ -213,7 +224,7 @@ export function StopAutocompleteField({
 
           {listState === 'loading' ? (
             <View style={styles.statusRow}>
-              <ActivityIndicator size="small" color={colors.primary} />
+              <ActivityIndicator size="small" color={colors.textPrimary} />
               <Text style={styles.statusText}>{MOBILE_TEXTS.planner.loadingSuggestions}</Text>
             </View>
           ) : null}
@@ -229,7 +240,9 @@ export function StopAutocompleteField({
                 onPress={handleRetrySuggestions}
                 style={({ pressed }) => [styles.retryBtn, pressed && styles.retryBtnPressed]}
               >
-                <Text style={styles.retryBtnText}>{MOBILE_TEXTS.states.retry}</Text>
+                <Text maxFontSizeMultiplier={1.3} style={styles.retryBtnText}>
+                  {MOBILE_TEXTS.states.retry}
+                </Text>
               </Pressable>
             </View>
           ) : null}
@@ -252,16 +265,12 @@ export function StopAutocompleteField({
                     pressed && styles.suggestionRowPressed,
                   ]}
                 >
-                  <Ionicons
-                    name="bus-outline"
-                    size={18}
-                    color={colors.textSecondary}
-                    accessibilityElementsHidden
-                  />
                   <View style={styles.suggestionTextWrap}>
-                    <Text style={styles.suggestionName}>{stop.name}</Text>
+                    <Text style={styles.suggestionName} numberOfLines={1}>
+                      {stop.name}
+                    </Text>
                     {stop.lines.length > 0 ? (
-                      <Text style={styles.suggestionSubtitle} numberOfLines={2}>
+                      <Text style={styles.suggestionSubtitle} numberOfLines={1}>
                         {MOBILE_TEXTS.planner.linesPrefix} {stop.lines.join(', ')}
                       </Text>
                     ) : null}
@@ -279,6 +288,9 @@ const styles = StyleSheet.create({
   wrapper: {
     gap: spacing.xs,
   },
+  wrapperEmbedded: {
+    gap: 0,
+  },
   label: {
     ...typography.label,
     color: colors.textSecondary,
@@ -294,26 +306,53 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.md,
   },
   inputRowFocused: {
-    borderColor: colors.primary,
+    borderColor: colors.textPrimary,
     borderWidth: 1.5,
   },
   inputRowError: {
     borderColor: colors.danger,
   },
-  leadingIcon: {
+  inputRowEmbedded: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: MIN_TOUCH_TARGET,
+    paddingLeft: spacing.md,
+  },
+  inputRowEmbeddedFocused: {
+    backgroundColor: colors.surface,
+  },
+  leadingWrap: {
+    width: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: spacing.sm,
+  },
+  originDot: {
+    width: 9,
+    height: 9,
+    borderRadius: radii.full,
+    borderWidth: 2,
+    borderColor: colors.textPrimary,
+    backgroundColor: colors.background,
+  },
+  destinationSquare: {
+    width: 9,
+    height: 9,
+    borderRadius: 2,
+    backgroundColor: colors.textPrimary,
   },
   input: {
     flex: 1,
     minWidth: 0,
     minHeight: MIN_TOUCH_TARGET,
     paddingVertical: spacing.sm,
-    paddingRight: spacing.sm,
-    ...typography.body,
+    paddingRight: spacing.xs,
+    fontSize: typography.body.fontSize,
+    fontWeight: typography.body.fontWeight,
     color: colors.textPrimary,
   },
   inputMyLocation: {
-    color: colors.primary,
+    color: colors.textPrimary,
     fontWeight: '600',
   },
   clearButton: {
@@ -323,11 +362,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   clearButtonPressed: {
-    opacity: 0.65,
+    opacity: 0.6,
   },
   errorText: {
     ...typography.caption,
     color: colors.danger,
+  },
+  errorTextEmbedded: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.xs,
   },
   suggestionsBox: {
     backgroundColor: colors.background,
@@ -335,6 +378,12 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radii.md,
     overflow: 'hidden',
+  },
+  suggestionsBoxEmbedded: {
+    borderWidth: 0,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderSubtle,
+    borderRadius: 0,
   },
   suggestionRow: {
     flexDirection: 'row',
@@ -347,11 +396,12 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.borderSubtle,
   },
   suggestionRowPressed: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceMuted,
   },
   suggestionTextWrap: {
     flex: 1,
     minWidth: 0,
+    gap: 2,
   },
   suggestionName: {
     ...typography.bodyBold,
@@ -359,7 +409,7 @@ const styles = StyleSheet.create({
   },
   myLocationTitle: {
     ...typography.bodyBold,
-    color: colors.primary,
+    color: colors.textPrimary,
   },
   suggestionSubtitle: {
     ...typography.caption,
@@ -398,15 +448,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radii.sm,
     borderWidth: 1,
-    borderColor: colors.primary,
+    borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   retryBtnPressed: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceMuted,
   },
   retryBtnText: {
     ...typography.label,
-    color: colors.primary,
+    color: colors.textPrimary,
   },
 });

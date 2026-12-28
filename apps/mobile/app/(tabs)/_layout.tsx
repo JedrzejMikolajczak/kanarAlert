@@ -29,7 +29,7 @@ export default function TabsLayout() {
           tabBarStyle: {
             backgroundColor: colors.background,
             borderTopColor: colors.borderSubtle,
-            borderTopWidth: 1,
+            borderTopWidth: StyleSheet.hairlineWidth,
             height: tabBarHeight,
             paddingBottom: bottomPadding,
           },

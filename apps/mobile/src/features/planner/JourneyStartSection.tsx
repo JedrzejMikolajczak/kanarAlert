@@ -43,7 +43,7 @@ export function JourneyStartSection({ started, onStart }: JourneyStartSectionPro
             color={colors.textOnPrimary}
             accessibilityElementsHidden
           />
-          <Text style={styles.startButtonLabel}>
+          <Text maxFontSizeMultiplier={1.35} style={styles.startButtonLabel}>
             {MOBILE_TEXTS.planner.details.startJourneyButton}
           </Text>
         </Pressable>

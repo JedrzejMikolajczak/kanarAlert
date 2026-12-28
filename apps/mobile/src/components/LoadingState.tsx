@@ -14,7 +14,7 @@ export function LoadingState({ message = MOBILE_TEXTS.states.loading }: LoadingS
       accessibilityLabel={message}
       style={styles.container}
     >
-      <ActivityIndicator size="large" color={colors.primary} />
+      <ActivityIndicator size="small" color={colors.textPrimary} />
       <Text style={styles.message}>{message}</Text>
     </View>
   );
@@ -26,7 +26,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   message: {
     ...typography.body,

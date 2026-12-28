@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { EmptyState, ScreenContainer } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { JourneyMap } from './JourneyMap';
 import { JourneyStartSection } from './JourneyStartSection';
 import { JourneyTimeline } from './JourneyTimeline';
@@ -62,7 +62,7 @@ export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenView
             accessibilityElementsHidden
           />
         </Pressable>
-        <Text style={styles.headerTitle} numberOfLines={2}>
+        <Text style={styles.headerTitle} numberOfLines={1}>
           {MOBILE_TEXTS.planner.details.title}
         </Text>
       </View>
@@ -76,16 +76,21 @@ export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenView
         />
       ) : (
         <ScrollView contentContainerStyle={styles.scrollContent}>
-          <View style={styles.summaryCard}>
+          <View style={styles.summarySection}>
             <View style={styles.summaryTopRow}>
-              <Text style={styles.summaryTimes}>
-                {formatWarsawTimeHHMM(journey.departAt)} → {formatWarsawTimeHHMM(journey.arriveAt)}
-              </Text>
-              {getWarsawDayDiff(journey.departAt, journey.arriveAt) > 0 ? (
-                <View style={styles.nextDayBadge}>
-                  <Text style={styles.nextDayText}>{MOBILE_TEXTS.planner.card.nextDayBadge}</Text>
-                </View>
-              ) : null}
+              <View style={styles.summaryTimesWrap}>
+                <Text style={styles.summaryTimes}>
+                  {formatWarsawTimeHHMM(journey.departAt)} →{' '}
+                  {formatWarsawTimeHHMM(journey.arriveAt)}
+                </Text>
+                {getWarsawDayDiff(journey.departAt, journey.arriveAt) > 0 ? (
+                  <View style={styles.nextDayBadge}>
+                    <Text maxFontSizeMultiplier={1.3} style={styles.nextDayText}>
+                      {MOBILE_TEXTS.planner.card.nextDayBadge}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={styles.summaryDuration}>{formatDuration(journey.durationS)}</Text>
             </View>
             <Text style={styles.summaryMeta}>
@@ -96,15 +101,19 @@ export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenView
             </Text>
           </View>
 
-          <JourneyMap journey={journey} />
+          <View style={styles.mapSection}>
+            <JourneyMap journey={journey} />
+          </View>
 
           <JourneyTimeline journey={journey} />
 
-          <JourneyStartSection
-            journey={journey}
-            started={started}
-            onStart={() => setStarted(true)}
-          />
+          <View style={styles.startSection}>
+            <JourneyStartSection
+              journey={journey}
+              started={started}
+              onStart={() => setStarted(true)}
+            />
+          </View>
         </ScrollView>
       )}
     </ScreenContainer>
@@ -115,10 +124,10 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderSubtle,
     backgroundColor: colors.background,
   },
@@ -139,27 +148,31 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   scrollContent: {
-    padding: spacing.lg,
-    gap: spacing.lg,
     paddingBottom: spacing.xxl,
   },
-  summaryCard: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: radii.lg,
-    padding: spacing.md,
+  summarySection: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.md,
     gap: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
   },
   summaryTopRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'center',
+    alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
+  summaryTimesWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 1,
+  },
   summaryTimes: {
-    ...typography.heading,
+    ...typography.timeDisplay,
     color: colors.textPrimary,
   },
   nextDayBadge: {
@@ -168,18 +181,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radii.sm,
     paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
+    paddingVertical: 1,
   },
   nextDayText: {
     ...typography.label,
     color: colors.warning,
   },
   summaryDuration: {
-    ...typography.subheading,
-    color: colors.primary,
+    ...typography.timeRegular,
+    color: colors.textSecondary,
+    flexShrink: 0,
   },
   summaryMeta: {
     ...typography.caption,
     color: colors.textSecondary,
+  },
+  mapSection: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  startSection: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.lg,
   },
 });

@@ -22,7 +22,7 @@ export function getLineMapColors(hex: string): LineMapColors {
   if (getRelativeLuminance(normalized) >= 0.7) {
     return {
       strokeColor: normalized,
-      casingColor: '#1E293B',
+      casingColor: colors.textPrimary,
     };
   }
   return {

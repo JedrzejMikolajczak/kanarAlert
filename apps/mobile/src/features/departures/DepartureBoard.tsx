@@ -2,8 +2,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type LineSummary, type StopGroup } from '@kanaralert/shared';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppConfig, useServerConnection } from '../../api';
-import { EmptyState, ErrorState, LineBadge, LoadingState } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { EmptyState, ErrorState, LoadingState } from '../../components';
+import {
+  colors,
+  MIN_TOUCH_TARGET,
+  radii,
+  REPORT_FAB_CLEARANCE,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
 import { DepartureRow } from './DepartureRow';
 import { useDeparturesBoard } from './useDeparturesBoard';
 
@@ -12,8 +20,6 @@ export type DepartureBoardProps = {
   lineMap: ReadonlyMap<string, LineSummary>;
   onChangeStop: () => void;
 };
-
-const MAX_HEADER_LINES = 8;
 
 export function DepartureBoard({ stop, lineMap, onChangeStop }: DepartureBoardProps) {
   const { config } = useAppConfig();
@@ -31,8 +37,6 @@ export function DepartureBoard({ stop, lineMap, onChangeStop }: DepartureBoardPr
   } = useDeparturesBoard(stop.id);
 
   const effectiveStop = loadedStop ?? stop;
-  const visibleLines = effectiveStop.lines.slice(0, MAX_HEADER_LINES);
-  const hiddenLinesCount = Math.max(0, effectiveStop.lines.length - visibleLines.length);
 
   const showStaleBanner = !isInitialLoading && error === null && (isOffline || hasRefreshError);
   const staleMessage = isOffline
@@ -51,33 +55,17 @@ export function DepartureBoard({ stop, lineMap, onChangeStop }: DepartureBoardPr
           <Ionicons
             name="arrow-back"
             size={20}
-            color={colors.primary}
+            color={colors.textPrimary}
             accessibilityElementsHidden
           />
-          <Text style={styles.backButtonText}>{MOBILE_TEXTS.departures.changeStopButton}</Text>
         </Pressable>
 
-        <Text accessibilityRole="header" style={styles.stopName}>
-          {effectiveStop.name}
-        </Text>
-
-        {visibleLines.length > 0 ? (
-          <View style={styles.headerLinesWrap}>
-            {visibleLines.map((line) => {
-              const info = lineMap.get(line);
-              return (
-                <LineBadge key={line} line={line} color={info?.color} mode={info?.mode} size="sm" />
-              );
-            })}
-            {hiddenLinesCount > 0 ? (
-              <View style={styles.moreLinesBadge}>
-                <Text style={styles.moreLinesText}>+{hiddenLinesCount}</Text>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        <Text style={styles.refreshHint}>{MOBILE_TEXTS.departures.autoRefreshHint}</Text>
+        <View style={styles.stopHeaderText}>
+          <Text accessibilityRole="header" style={styles.stopName} numberOfLines={2}>
+            {effectiveStop.name}
+          </Text>
+          <Text style={styles.refreshHint}>{MOBILE_TEXTS.departures.autoRefreshHint}</Text>
+        </View>
       </View>
 
       {showStaleBanner ? (
@@ -97,7 +85,9 @@ export function DepartureBoard({ stop, lineMap, onChangeStop }: DepartureBoardPr
             onPress={retry}
             style={({ pressed }) => [styles.staleRetryButton, pressed && styles.staleRetryPressed]}
           >
-            <Text style={styles.staleRetryText}>{MOBILE_TEXTS.states.retry}</Text>
+            <Text maxFontSizeMultiplier={1.3} style={styles.staleRetryText}>
+              {MOBILE_TEXTS.states.retry}
+            </Text>
           </Pressable>
         </View>
       ) : null}
@@ -143,50 +133,34 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   stopHeader: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
-    backgroundColor: colors.surface,
-    gap: spacing.xs + 2,
-  },
-  backButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    minHeight: MIN_TOUCH_TARGET,
-    paddingRight: spacing.md,
+    paddingLeft: spacing.xs,
+    paddingRight: SCREEN_PADDING,
+    paddingVertical: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
+    backgroundColor: colors.background,
     gap: spacing.xs,
-    borderRadius: radii.sm,
+  },
+  backButton: {
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.md,
   },
   backButtonPressed: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceMuted,
   },
-  backButtonText: {
-    ...typography.bodyBold,
-    color: colors.primary,
+  stopHeaderText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
   },
   stopName: {
     ...typography.heading,
     color: colors.textPrimary,
-  },
-  headerLinesWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    alignItems: 'center',
-  },
-  moreLinesBadge: {
-    minHeight: 24,
-    paddingHorizontal: spacing.xs + 2,
-    borderRadius: radii.sm,
-    backgroundColor: colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moreLinesText: {
-    ...typography.label,
-    color: colors.textSecondary,
   },
   refreshHint: {
     ...typography.caption,
@@ -194,9 +168,9 @@ const styles = StyleSheet.create({
   },
   staleBanner: {
     backgroundColor: colors.warningSoft,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.warningBorder,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: SCREEN_PADDING,
     paddingVertical: spacing.sm,
     gap: spacing.xs,
   },
@@ -209,7 +183,7 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.warning,
     flex: 1,
-    flexShrink: 1,
+    minWidth: 0,
   },
   staleRetryButton: {
     alignSelf: 'flex-start',
@@ -229,10 +203,10 @@ const styles = StyleSheet.create({
     color: colors.warning,
   },
   listContent: {
-    paddingBottom: 88,
+    paddingBottom: REPORT_FAB_CLEARANCE,
   },
   separator: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
     backgroundColor: colors.borderSubtle,
   },
 });

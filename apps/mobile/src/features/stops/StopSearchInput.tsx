@@ -43,7 +43,7 @@ export function StopSearchInput({
     <View style={[styles.container, style]}>
       <Ionicons
         name="search-outline"
-        size={20}
+        size={18}
         color={colors.textMuted}
         style={styles.searchIcon}
         accessibilityElementsHidden
@@ -72,8 +72,8 @@ export function StopSearchInput({
         >
           <Ionicons
             name="close-circle"
-            size={20}
-            color={colors.textSecondary}
+            size={18}
+            color={colors.textMuted}
             accessibilityElementsHidden
           />
         </Pressable>
@@ -99,7 +99,9 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    ...typography.body,
+    minWidth: 0,
+    fontSize: typography.body.fontSize,
+    fontWeight: typography.body.fontWeight,
     color: colors.textPrimary,
     paddingVertical: spacing.sm,
     minHeight: MIN_TOUCH_TARGET - 2,

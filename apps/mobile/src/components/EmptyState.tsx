@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS } from '@kanaralert/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../theme';
@@ -18,12 +17,6 @@ export function EmptyState({
 }: EmptyStateProps) {
   return (
     <View style={styles.container}>
-      <Ionicons
-        name="search-outline"
-        size={36}
-        color={colors.textMuted}
-        accessibilityElementsHidden
-      />
       <Text style={styles.title}>{title}</Text>
       {description ? <Text style={styles.description}>{description}</Text> : null}
       {actionLabel && onAction ? (
@@ -33,7 +26,9 @@ export function EmptyState({
           onPress={onAction}
           style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
         >
-          <Text style={styles.buttonLabel}>{actionLabel}</Text>
+          <Text maxFontSizeMultiplier={1.35} style={styles.buttonLabel}>
+            {actionLabel}
+          </Text>
         </Pressable>
       ) : null}
     </View>
@@ -45,8 +40,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.xl,
-    gap: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
+    gap: spacing.xs,
   },
   title: {
     ...typography.heading,
@@ -65,15 +61,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.primary,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
   buttonPressed: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceMuted,
   },
   buttonLabel: {
     ...typography.bodyBold,
-    color: colors.primary,
+    color: colors.textPrimary,
   },
 });

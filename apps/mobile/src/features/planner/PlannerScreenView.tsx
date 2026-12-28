@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +16,15 @@ import {
 } from 'react-native';
 import { appClock, useApi, useAppConfig, useLocation } from '../../api';
 import { EmptyState, ErrorState, LoadingState, ScreenContainer } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import {
+  colors,
+  MIN_TOUCH_TARGET,
+  radii,
+  REPORT_FAB_CLEARANCE,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
 import {
   DepartureTimePicker,
   type CustomTimeValue,
@@ -63,7 +73,7 @@ export function PlannerScreenView() {
   const searchSeqRef = useRef(0);
   const [submittedSearch, setSubmittedSearch] = useState<SubmittedPlanSearch | null>(null);
 
-  // Odświeżaj etykietę „Teraz (HH:MM)” na podstawie appClock (nie zegara telefonu).
+  // Odświeżaj etykietę „Teraz HH:MM” na podstawie appClock (nie zegara telefonu).
   useEffect(() => {
     setClockTickMs(appClock.nowMs());
     const interval = setInterval(() => {
@@ -242,215 +252,224 @@ export function PlannerScreenView() {
 
   return (
     <ScreenContainer>
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>{MOBILE_TEXTS.planner.screenTitle}</Text>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.formSection}>
+            <Text accessibilityRole="header" style={styles.title}>
+              {MOBILE_TEXTS.planner.screenTitle}
+            </Text>
 
-        {locationHint ? (
-          <View style={styles.locationHintBox}>
-            <Ionicons
-              name="information-circle-outline"
-              size={18}
-              color={colors.textSecondary}
-              accessibilityElementsHidden
+            {locationHint ? <Text style={styles.locationHintText}>{locationHint}</Text> : null}
+
+            <View
+              style={[
+                styles.pairBox,
+                (validationError?.field === 'from' || validationError?.field === 'to') &&
+                  styles.pairBoxError,
+              ]}
+            >
+              <View style={styles.pairInputs}>
+                <StopAutocompleteField
+                  embedded
+                  markerKind="origin"
+                  label={MOBILE_TEXTS.planner.fromLabel}
+                  placeholder={MOBILE_TEXTS.planner.fromPlaceholder}
+                  selection={from}
+                  query={fromQuery}
+                  hasLocation={hasLocation}
+                  errorMessage={validationError?.field === 'from' ? validationError.message : null}
+                  onChangeQuery={handleFromQueryChange}
+                  onSelectStop={handleSelectFromStop}
+                  onSelectMyLocation={handleSelectFromMyLocation}
+                  onClear={handleClearFrom}
+                />
+                <View style={styles.pairDivider} />
+                <StopAutocompleteField
+                  embedded
+                  markerKind="destination"
+                  label={MOBILE_TEXTS.planner.toLabel}
+                  placeholder={MOBILE_TEXTS.planner.toPlaceholder}
+                  selection={to}
+                  query={toQuery}
+                  hasLocation={hasLocation}
+                  errorMessage={validationError?.field === 'to' ? validationError.message : null}
+                  onChangeQuery={handleToQueryChange}
+                  onSelectStop={handleSelectToStop}
+                  onSelectMyLocation={handleSelectToMyLocation}
+                  onClear={handleClearTo}
+                />
+              </View>
+
+              <View style={styles.swapColumn}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={MOBILE_TEXTS.planner.swapPlacesLabel}
+                  onPress={handleSwap}
+                  style={({ pressed }) => [styles.swapButton, pressed && styles.swapButtonPressed]}
+                >
+                  <Ionicons
+                    name="swap-vertical"
+                    size={20}
+                    color={colors.textPrimary}
+                    accessibilityElementsHidden
+                  />
+                </Pressable>
+              </View>
+            </View>
+
+            <DepartureTimePicker
+              nowMs={clockTickMs}
+              mode={timeMode}
+              customTime={customTime}
+              onSelectNow={() => setTimeMode('now')}
+              onSelectCustomTime={(time) => {
+                setCustomTime(time);
+                setTimeMode('custom');
+              }}
             />
-            <Text style={styles.locationHintText}>{locationHint}</Text>
-          </View>
-        ) : null}
 
-        <View style={styles.formCard}>
-          <StopAutocompleteField
-            label={MOBILE_TEXTS.planner.fromLabel}
-            placeholder={MOBILE_TEXTS.planner.fromPlaceholder}
-            selection={from}
-            query={fromQuery}
-            hasLocation={hasLocation}
-            errorMessage={validationError?.field === 'from' ? validationError.message : null}
-            onChangeQuery={handleFromQueryChange}
-            onSelectStop={handleSelectFromStop}
-            onSelectMyLocation={handleSelectFromMyLocation}
-            onClear={handleClearFrom}
-          />
+            {validationError?.field === 'general' ? (
+              <Text accessibilityRole="alert" style={styles.generalError}>
+                {validationError.message}
+              </Text>
+            ) : null}
 
-          <View style={styles.swapRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={MOBILE_TEXTS.planner.swapPlacesLabel}
-              onPress={handleSwap}
-              style={({ pressed }) => [styles.swapButton, pressed && styles.swapButtonPressed]}
+              accessibilityLabel={MOBILE_TEXTS.planner.searchButton}
+              accessibilityState={{ busy: planQuery.isFetching, disabled: planQuery.isFetching }}
+              disabled={planQuery.isFetching}
+              onPress={handleSearch}
+              style={({ pressed }) => [
+                styles.searchButton,
+                (pressed || planQuery.isFetching) && styles.searchButtonPressed,
+              ]}
             >
-              <Ionicons
-                name="swap-vertical"
-                size={20}
-                color={colors.primary}
-                accessibilityElementsHidden
-              />
-              <Text style={styles.swapButtonText}>{MOBILE_TEXTS.planner.swapButtonText}</Text>
+              {planQuery.isFetching ? (
+                <ActivityIndicator size="small" color={colors.textOnPrimary} />
+              ) : null}
+              <Text maxFontSizeMultiplier={1.35} style={styles.searchButtonLabel}>
+                {planQuery.isFetching
+                  ? MOBILE_TEXTS.planner.searchingButton
+                  : MOBILE_TEXTS.planner.searchButton}
+              </Text>
             </Pressable>
           </View>
 
-          <StopAutocompleteField
-            label={MOBILE_TEXTS.planner.toLabel}
-            placeholder={MOBILE_TEXTS.planner.toPlaceholder}
-            selection={to}
-            query={toQuery}
-            hasLocation={hasLocation}
-            errorMessage={validationError?.field === 'to' ? validationError.message : null}
-            onChangeQuery={handleToQueryChange}
-            onSelectStop={handleSelectToStop}
-            onSelectMyLocation={handleSelectToMyLocation}
-            onClear={handleClearTo}
-          />
+          {resultState !== 'idle' ? (
+            <View style={styles.resultsSection}>
+              {resultState === 'loading' ? (
+                <LoadingState message={MOBILE_TEXTS.planner.states.loadingJourneys} />
+              ) : null}
 
-          <DepartureTimePicker
-            nowMs={clockTickMs}
-            mode={timeMode}
-            customTime={customTime}
-            onSelectNow={() => setTimeMode('now')}
-            onSelectCustomTime={(time) => {
-              setCustomTime(time);
-              setTimeMode('custom');
-            }}
-          />
+              {resultState === 'offline' ? (
+                <ErrorState
+                  title={MOBILE_TEXTS.planner.states.offlineTitle}
+                  error={stickyPlan.error}
+                  onRetry={() => void planQuery.refetch()}
+                  isRetrying={stickyPlan.isRetrying}
+                  buttonVariant="secondary"
+                />
+              ) : null}
 
-          {validationError?.field === 'general' ? (
-            <Text accessibilityRole="alert" style={styles.generalError}>
-              {validationError.message}
-            </Text>
-          ) : null}
+              {resultState === 'error' ? (
+                <ErrorState
+                  title={MOBILE_TEXTS.planner.states.errorTitle}
+                  error={stickyPlan.error}
+                  onRetry={() => void planQuery.refetch()}
+                  isRetrying={stickyPlan.isRetrying}
+                  buttonVariant="secondary"
+                />
+              ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={MOBILE_TEXTS.planner.searchButton}
-            accessibilityState={{ busy: planQuery.isFetching, disabled: planQuery.isFetching }}
-            disabled={planQuery.isFetching}
-            onPress={handleSearch}
-            style={({ pressed }) => [
-              styles.searchButton,
-              (pressed || planQuery.isFetching) && styles.searchButtonPressed,
-            ]}
-          >
-            {planQuery.isFetching ? (
-              <ActivityIndicator size="small" color={colors.textOnPrimary} />
-            ) : (
-              <Ionicons
-                name="search"
-                size={18}
-                color={colors.textOnPrimary}
-                accessibilityElementsHidden
-              />
-            )}
-            <Text style={styles.searchButtonLabel}>
-              {planQuery.isFetching
-                ? MOBILE_TEXTS.planner.searchingButton
-                : MOBILE_TEXTS.planner.searchButton}
-            </Text>
-          </Pressable>
-        </View>
+              {resultState === 'empty' ? (
+                <EmptyState
+                  title={MOBILE_TEXTS.planner.states.noJourneysTitle}
+                  description={MOBILE_TEXTS.planner.states.noJourneysDescription}
+                />
+              ) : null}
 
-        <View style={styles.resultsSection}>
-          {resultState === 'idle' ? (
-            <EmptyState
-              title={MOBILE_TEXTS.planner.states.initialTitle}
-              description={MOBILE_TEXTS.planner.states.initialDescription}
-            />
-          ) : null}
-
-          {resultState === 'loading' ? (
-            <LoadingState message={MOBILE_TEXTS.planner.states.loadingJourneys} />
-          ) : null}
-
-          {resultState === 'offline' ? (
-            <ErrorState
-              title={MOBILE_TEXTS.planner.states.offlineTitle}
-              error={stickyPlan.error}
-              onRetry={() => void planQuery.refetch()}
-              isRetrying={stickyPlan.isRetrying}
-            />
-          ) : null}
-
-          {resultState === 'error' ? (
-            <ErrorState
-              title={MOBILE_TEXTS.planner.states.errorTitle}
-              error={stickyPlan.error}
-              onRetry={() => void planQuery.refetch()}
-              isRetrying={stickyPlan.isRetrying}
-            />
-          ) : null}
-
-          {resultState === 'empty' ? (
-            <EmptyState
-              title={MOBILE_TEXTS.planner.states.noJourneysTitle}
-              description={MOBILE_TEXTS.planner.states.noJourneysDescription}
-            />
-          ) : null}
-
-          {resultState === 'results' && stickyPlan.data ? (
-            <View style={styles.journeysList}>
-              {stickyPlan.data.journeys.map((journey) => (
-                <JourneyCard key={journey.id} journey={journey} onPress={handleOpenJourney} />
-              ))}
+              {resultState === 'results' && stickyPlan.data ? (
+                <View style={styles.journeysList}>
+                  {stickyPlan.data.journeys.map((journey) => (
+                    <JourneyCard key={journey.id} journey={journey} onPress={handleOpenJourney} />
+                  ))}
+                </View>
+              ) : null}
             </View>
           ) : null}
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   scrollContent: {
-    padding: spacing.lg,
-    gap: spacing.lg,
-    paddingBottom: 88,
+    paddingBottom: REPORT_FAB_CLEARANCE,
+  },
+  formSection: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+    gap: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
+    backgroundColor: colors.background,
   },
   title: {
     ...typography.title,
     color: colors.textPrimary,
   },
-  locationHintBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: radii.md,
-    padding: spacing.md,
-  },
   locationHintText: {
     ...typography.caption,
     color: colors.textSecondary,
+  },
+  pairBox: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    overflow: 'hidden',
+  },
+  pairBoxError: {
+    borderColor: colors.danger,
+  },
+  pairInputs: {
     flex: 1,
     minWidth: 0,
   },
-  formCard: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    gap: spacing.md,
+  pairDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderSubtle,
+    marginLeft: spacing.md + 20 + spacing.sm,
   },
-  swapRow: {
-    alignItems: 'flex-end',
+  swapColumn: {
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.borderSubtle,
+    justifyContent: 'flex-start',
+    alignItems: 'center',
+    paddingTop: MIN_TOUCH_TARGET / 2,
   },
   swapButton: {
-    flexDirection: 'row',
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
     alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
+    justifyContent: 'center',
   },
   swapButtonPressed: {
-    backgroundColor: colors.primarySoft,
-  },
-  swapButtonText: {
-    ...typography.bodyBold,
-    color: colors.primary,
+    backgroundColor: colors.surfaceMuted,
   },
   generalError: {
     ...typography.caption,
@@ -475,9 +494,9 @@ const styles = StyleSheet.create({
     color: colors.textOnPrimary,
   },
   resultsSection: {
-    minHeight: 160,
+    minHeight: 140,
   },
   journeysList: {
-    gap: spacing.md,
+    backgroundColor: colors.background,
   },
 });

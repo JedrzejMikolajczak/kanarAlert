@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type Journey } from '@kanaralert/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LineBadge } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import {
   formatDistance,
   formatDuration,
@@ -32,88 +32,100 @@ export function JourneyCard({ journey, onPress }: JourneyCardProps) {
       accessibilityRole="button"
       accessibilityLabel={formatJourneyAccessibilityLabel(journey)}
       onPress={() => onPress(journey)}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
     >
-      <View style={styles.topRow}>
-        <View style={styles.timesWrap}>
-          <Text style={styles.timesText}>
-            {departTime} → {arriveTime}
+      <View style={styles.main}>
+        <View style={styles.topRow}>
+          <View style={styles.timesWrap}>
+            <Text maxFontSizeMultiplier={1.4} style={styles.timesText}>
+              {departTime} → {arriveTime}
+            </Text>
+            {dayDiff > 0 ? (
+              <View style={styles.nextDayBadge}>
+                <Text maxFontSizeMultiplier={1.3} style={styles.nextDayText}>
+                  {MOBILE_TEXTS.planner.card.nextDayBadge}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <Text maxFontSizeMultiplier={1.4} style={styles.durationText}>
+            {durationLabel}
           </Text>
-          {dayDiff > 0 ? (
-            <View style={styles.nextDayBadge}>
-              <Text style={styles.nextDayText}>{MOBILE_TEXTS.planner.card.nextDayBadge}</Text>
+        </View>
+
+        <View style={styles.linesRow}>
+          {walkOnly ? (
+            <View style={styles.walkOnlyBadge}>
+              <Ionicons
+                name="walk-outline"
+                size={15}
+                color={colors.textPrimary}
+                accessibilityElementsHidden
+              />
+              <Text style={styles.walkOnlyText}>{MOBILE_TEXTS.planner.card.walkOnlyTitle}</Text>
             </View>
+          ) : (
+            rideLegs.map((leg, index) => (
+              <View key={`${leg.line}-${leg.departAt}-${index}`} style={styles.lineStep}>
+                {index > 0 ? (
+                  <Ionicons
+                    name="chevron-forward"
+                    size={13}
+                    color={colors.textMuted}
+                    accessibilityElementsHidden
+                  />
+                ) : null}
+                <LineBadge line={leg.line} mode={leg.mode} color={leg.color} size="sm" />
+              </View>
+            ))
+          )}
+        </View>
+
+        <View style={styles.metaRow}>
+          <Text style={styles.metaText}>{transfersLabel}</Text>
+          {journey.walkM > 0 ? (
+            <Text style={styles.metaText}>
+              · {MOBILE_TEXTS.planner.card.walkPrefix} {formatDistance(journey.walkM)}
+            </Text>
           ) : null}
         </View>
-        <Text style={styles.durationText}>{durationLabel}</Text>
       </View>
 
-      <View style={styles.linesRow}>
-        {walkOnly ? (
-          <View style={styles.walkOnlyBadge}>
-            <Ionicons
-              name="walk-outline"
-              size={16}
-              color={colors.textPrimary}
-              accessibilityElementsHidden
-            />
-            <Text style={styles.walkOnlyText}>{MOBILE_TEXTS.planner.card.walkOnlyTitle}</Text>
-          </View>
-        ) : (
-          rideLegs.map((leg, index) => (
-            <View key={`${leg.line}-${leg.departAt}-${index}`} style={styles.lineStep}>
-              {index > 0 ? (
-                <Ionicons
-                  name="chevron-forward"
-                  size={14}
-                  color={colors.textMuted}
-                  accessibilityElementsHidden
-                />
-              ) : null}
-              <LineBadge line={leg.line} mode={leg.mode} color={leg.color} size="sm" />
-            </View>
-          ))
-        )}
-      </View>
-
-      <View style={styles.metaRow}>
-        <Text style={styles.metaText}>{transfersLabel}</Text>
-        {journey.walkM > 0 ? (
-          <View style={styles.walkMeta}>
-            <Ionicons
-              name="walk-outline"
-              size={15}
-              color={colors.textSecondary}
-              accessibilityElementsHidden
-            />
-            <Text style={styles.metaText}>
-              {MOBILE_TEXTS.planner.card.walkPrefix} {formatDistance(journey.walkM)}
-            </Text>
-          </View>
-        ) : null}
-      </View>
+      <Ionicons
+        name="chevron-forward"
+        size={18}
+        color={colors.textMuted}
+        accessibilityElementsHidden
+      />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    minHeight: MIN_TOUCH_TARGET,
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.md,
+    minHeight: MIN_TOUCH_TARGET + 24,
+    backgroundColor: colors.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
   },
-  cardPressed: {
-    backgroundColor: colors.primarySoft,
-    borderColor: colors.primary,
+  rowPressed: {
+    backgroundColor: colors.surface,
+  },
+  main: {
+    flex: 1,
+    minWidth: 0,
+    gap: spacing.sm,
   },
   topRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'center',
+    alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
@@ -125,7 +137,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   timesText: {
-    ...typography.heading,
+    ...typography.timeDisplay,
     color: colors.textPrimary,
   },
   nextDayBadge: {
@@ -134,15 +146,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radii.sm,
     paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
+    paddingVertical: 1,
   },
   nextDayText: {
     ...typography.label,
     color: colors.warning,
   },
   durationText: {
-    ...typography.subheading,
-    color: colors.primary,
+    ...typography.timeRegular,
+    color: colors.textSecondary,
+    flexShrink: 0,
   },
   linesRow: {
     flexDirection: 'row',
@@ -160,11 +173,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radii.sm,
     paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
+    paddingVertical: 3,
   },
   walkOnlyText: {
     ...typography.label,
@@ -173,11 +184,6 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  walkMeta: {
-    flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
   },

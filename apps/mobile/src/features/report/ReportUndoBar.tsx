@@ -72,7 +72,7 @@ export function ReportUndoBar({
               ]}
             >
               {banner.isUndoing ? (
-                <ActivityIndicator size="small" color={colors.textOnDark} />
+                <ActivityIndicator size="small" color={colors.textPrimary} />
               ) : (
                 <Text style={styles.undoButtonText}>
                   {MOBILE_TEXTS.report.undoButton} ({remainingSec} s)
@@ -211,13 +211,13 @@ const styles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: spacing.md,
     borderRadius: radii.sm,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
   undoButtonText: {
     ...typography.caption,
-    color: colors.textOnPrimary,
+    color: colors.textPrimary,
     fontWeight: '700',
   },
   buttonDisabled: {

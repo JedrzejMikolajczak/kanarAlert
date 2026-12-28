@@ -1,37 +1,42 @@
 export const colors = {
   background: '#FFFFFF',
-  surface: '#F8FAFC',
-  surfaceMuted: '#F1F5F9',
-  border: '#CBD5E1',
-  borderSubtle: '#E2E8F0',
+  surface: '#F6F7F8',
+  surfaceMuted: '#ECEDEF',
+  border: '#CFD3D8',
+  borderSubtle: '#E6E8EB',
+  borderStrong: '#9BA1A8',
 
-  textPrimary: '#0F172A',
-  textSecondary: '#475569',
-  textMuted: '#64748B',
+  textPrimary: '#17191C',
+  textSecondary: '#4F545C',
+  textMuted: '#686E77',
   textOnPrimary: '#FFFFFF',
   textOnDark: '#FFFFFF',
 
-  primary: '#1D4ED8',
-  primaryPressed: '#1E40AF',
-  primarySoft: '#EFF6FF',
+  primary: '#17191C',
+  primaryPressed: '#2E3238',
+  primarySoft: '#ECEDEF',
+
+  accent: '#FFC21A',
+  accentPressed: '#E6AC00',
+  textOnAccent: '#17191C',
 
   danger: '#B91C1C',
   dangerSoft: '#FEF2F2',
-  dangerBorder: '#FECACA',
+  dangerBorder: '#F5C2C2',
 
-  warning: '#92400E',
-  warningSoft: '#FEF3C7',
-  warningBorder: '#FDE68A',
+  warning: '#8A4B00',
+  warningSoft: '#FEF6E4',
+  warningBorder: '#F2D399',
 
-  success: '#15803D',
-  successSoft: '#F0FDF4',
-  successBorder: '#BBF7D0',
+  success: '#157347',
+  successSoft: '#EDF7F1',
+  successBorder: '#B7DFC8',
 
-  offlineBg: '#1E293B',
+  offlineBg: '#17191C',
   offlineText: '#FFFFFF',
 
-  tabActive: '#1D4ED8',
-  tabInactive: '#475569',
+  tabActive: '#17191C',
+  tabInactive: '#686E77',
 } as const;
 
 export type ThemeColors = typeof colors;

@@ -10,6 +10,7 @@ export type LineBadgeProps = {
   color?: string | null;
   mode?: TransportMode;
   size?: LineBadgeSize;
+  fixedWidth?: number;
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 };
@@ -28,23 +29,23 @@ const SIZE_STYLES: Readonly<
   >
 > = {
   sm: {
-    minWidth: 32,
-    minHeight: 24,
+    minWidth: 30,
+    minHeight: 22,
     paddingHorizontal: spacing.xs + 2,
     paddingVertical: 2,
     fontSize: 12,
     lineHeight: 16,
   },
   md: {
-    minWidth: 42,
+    minWidth: 48,
     minHeight: 30,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 20,
   },
   lg: {
-    minWidth: 52,
+    minWidth: 54,
     minHeight: 36,
     paddingHorizontal: spacing.sm + 2,
     paddingVertical: spacing.xs + 1,
@@ -62,6 +63,7 @@ export function LineBadge({
   color,
   mode,
   size = 'md',
+  fixedWidth,
   accessibilityLabel,
   style,
 }: LineBadgeProps) {
@@ -75,9 +77,10 @@ export function LineBadge({
       style={[
         styles.badge,
         {
-          minWidth: metrics.minWidth,
+          minWidth: fixedWidth ?? metrics.minWidth,
+          width: fixedWidth,
           minHeight: metrics.minHeight,
-          paddingHorizontal: metrics.paddingHorizontal,
+          paddingHorizontal: fixedWidth ? spacing.xs : metrics.paddingHorizontal,
           paddingVertical: metrics.paddingVertical,
           backgroundColor: palette.backgroundColor,
           borderColor: palette.borderColor,
@@ -88,6 +91,7 @@ export function LineBadge({
     >
       <Text
         numberOfLines={1}
+        maxFontSizeMultiplier={1.3}
         style={[
           styles.label,
           {
@@ -112,6 +116,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
 });
