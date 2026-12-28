@@ -745,7 +745,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
 | T23 | Smoke i obciążenie | T22 | DONE | Gemini / Claude |
-| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28, T29, T30, T31 | TODO | |
+| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28, T29, T30, T31 | BLOCKED | Gemini / Claude |
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
 | T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | DONE | Gemini / Claude |
 | T27 | Wygląd: panel moderatora | T21 | DONE | Gemini / Claude |
@@ -976,3 +976,9 @@ Zrobione: otwarty arkusz „Zgłoś” odświeża podpowiedziany przystanek (zam
 Sprawdzone: `npm ci && npm run check` → 411/411; `npx vitest run apps/mobile/src/features/{report,incidents,ticket}` → 83/83; `npx expo export` → kod 0; przejrzane zrzuty z symulatora od Gemini (lista, arkusz przystanku, filtry; dużą czcionką), nie na fizycznym telefonie.
 Odstępstwa od planu: nowe teksty w `packages/shared/src/texts.ts`.
 Następny agent musi wiedzieć: nie sprawdzono GPS w ruchu ani VoiceOver na telefonie (do T24). Znane braki: (1) przy ręcznej linii lub „bez linii” po odpowiedzi `stop: null` arkusz nie uzupełni przystanku sam, trzeba wybrać ręcznie albo otworzyć arkusz ponownie; (2) świadome potwierdzenie starego przystanku przy konflikcie linii idzie jako ręczny wybór, więc po długim logowaniu gościa nie ma ponownej prośby o potwierdzenie.
+
+### 2026-12-28 · T24 · Gemini, review: Claude
+Zrobione: README.md (instalacja od zera, npm run demo, sieć i hotspot, uruchomienie ręczne, konta, scenariusz z sekcji 7 do odhaczania, typowe problemy, znane ograniczenia). Kod bez zmian.
+Sprawdzone: npm ci && npm run check (59 plików, 411 testów); w świeżym klonie npm ci i npm run demo -- --admin na portach 3411/8411/5411 (utworzył .env, zaimportował GTFS, /health i /v1/config OK, panel 200, Metro działa, logowanie działa, po zablokowaniu konta Ani zgłoszenie daje 403 BLOCKED); npm run smoke (9 kroków PASS, krok 3 tylko na telefonie); npm run load --duration=10 (7165 żądań, 0 błędów). Nie sprawdzono na telefonie: skanu QR, ekranów aplikacji ani ręcznego wariantu uruchomienia (ten ostatni tylko według raportu Gemini).
+Odstępstwa od planu: brak.
+Następny agent musi wiedzieć: BLOCKED do czasu, aż człowiek: (1) da osobie spoza projektu uruchomić demo z samego README, (2) przejdzie scenariusz z sekcji 7 dwa razy z rzędu na urządzeniach (przed drugim razem restart serwera i wylogowanie telefonu B), w tym skan QR, przypomnienia o bilecie i odświeżenie ≤ 10 s w krokach 6 i 10, (3) nagra ekran jako plan awaryjny. Przy okazji na telefonie: VoiceOver/TalkBack (też „Spróbuj ponownie”), duża czcionka na Planuj, Odjazdach, Mapie, „Zgłoś” i rejestracji, pinezki i gesty na Androidzie, wyszukanie „sroda”, „Zamień” i wybór godziny, „Odjechało”/„Szukaj od teraz”, a przy DEMO_MODE=0 i RT_MODE=off (z aktualnym GTFS) prawdziwy GPS w „Moja lokalizacja” i arkuszu „Zgłoś”.
