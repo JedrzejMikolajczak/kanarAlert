@@ -366,6 +366,13 @@ Czasy w bazie: epoch w milisekundach. Tabele GTFS mają przedrostek `gtfs_` i s�
 | Zgłoś (arkusz od dołu) | góra: przystanek i linia (można zmienić); dół: 6 dużych kafelków kategorii |
 | Konto | logowanie, rejestracja, regulamin, prywatność, źródło danych ZTM, wylogowanie |
 
+**Kierunek wizualny [DECYZJA, 2026-12-28]:** tablica odjazdów, nie szablon aplikacji. Kolor należy do danych: linii, kategorii zgłoszeń i stanu „na żywo”.
+- Interfejs jest neutralny: biel, jedna rodzina szarości i prawie czarny atrament `#17191C` dla tekstu, głównych przycisków i zaznaczenia. Bez niebieskiego jako koloru aplikacji.
+- Jeden akcent: żółty `#FFC21A` z tekstem `#17191C`, wyłącznie na „Zgłoś”. Najwyżej jeden wypełniony przycisk główny w treści ekranu.
+- Hierarchię robią wielkość i grubość pisma. Godziny i minuty są największe, z cyframi równej szerokości (`tabular-nums`). Krój systemowy.
+- Grupujemy odstępem i cienką linią. Bez ramek w ramkach, gradientów, rozmycia, ozdobnych cieni, ikon w kolorowych kafelkach i tekstów, które powtarzają to, co widać.
+- Jedna skala odstępów (4, 8, 12, 16, 24, 32), jeden margines ekranu 16 i jedna skala zaokrągleń.
+
 **Jak liczymy „maks. 2 kliknięcia” [KARTA]:** (1) „Zgłoś”, (2) kafelek kategorii = zgłoszenie wysłane. Bez ekranu potwierdzenia, za to z paskiem „Zgłoszono. Cofnij”. Warunek: użytkownik jest zalogowany, a lokalizacja jest znana. Ręczna zmiana linii lub przystanku może kosztować dodatkowe dotknięcia.
 
 **Przypomnienie o bilecie:** „Pamiętaj o ważnym bilecie. KanarAlert informuje o sytuacji w komunikacji i nie zachęca do jazdy bez biletu.”
@@ -628,8 +635,42 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
   - [ ] smoke przechodzi dwa razy z rzędu,
   - [ ] test obciążenia: brak błędów 5xx, wyniki (p50, p95) w dzienniku. To pomiar na laptopie, nie dowód gotowości na pilotaż.
 
+#### T26 – Wygląd: podstawy, Planuj i Odjazdy
+- **Zależy od:** T15, T16, T19, T20
+- **Pliki:** `apps/mobile/src/theme/**`, `apps/mobile/src/components/**`, `apps/mobile/app/(tabs)/_layout.tsx`, `apps/mobile/src/features/{planner,departures,stops}/**`
+- **Zrób:** wdróż kierunek wizualny z sekcji 6 w motywie i wspólnych komponentach, a potem na ekranach Planuj, Szczegóły połączenia i Odjazdy. Bez zmian w API, nawigacji i działaniu.
+- **Gotowe, gdy:**
+  - [ ] kolory, pismo, odstępy i zaokrąglenia pochodzą z motywu, a niebieski nie jest już kolorem aplikacji,
+  - [ ] na iPhonie 17e bez przewijania widać cały formularz Planuj i co najmniej jedno połączenie po wyszukaniu,
+  - [ ] w wierszu odjazdu i połączenia najpierw widać godzinę lub minuty i linię, a długie nazwy nie rozpychają układu,
+  - [ ] „Zgłoś” nie zasłania treści, której nie da się odsunąć przewijaniem,
+  - [ ] kontrast AA, pola min. 48 px, układ działa z dużą czcionką,
+  - [ ] zrzuty przed i po z symulatora obejrzał reviewer, a wszystkie dotychczasowe testy przechodzą.
+
+#### T27 – Wygląd: panel moderatora
+- **Zależy od:** T21
+- **Pliki:** `apps/admin/**`
+- **Zrób:** wdróż kierunek wizualny z sekcji 6 w panelu: logowanie, tabela, filtry, okna potwierdzenia, stany. Bez zmian w API i działaniu.
+- **Gotowe, gdy:**
+  - [ ] w tabeli od razu widać co, gdzie, od kiedy i kto zgłosił, a „Usuń” i „Zablokuj konto” nie dominują nad treścią,
+  - [ ] układ działa przy szerokości 1280, 1024 i 390 px bez ucinania treści,
+  - [ ] cała obsługa działa z klawiatury, fokus jest widoczny, kontrast AA,
+  - [ ] krok 10 scenariusza nadal działa, a zrzuty przed i po obejrzał reviewer.
+
+#### T28 – Wygląd: Mapa, Zgłoś i Konto
+- **Zależy od:** T26
+- **Pliki:** `apps/mobile/src/features/{incidents,report,ticket,auth}/**`, `apps/mobile/app/auth/**`
+- **Zrób:** wdróż kierunek wizualny z sekcji 6 i komponenty z T26 na Mapie, karcie i liście zgłoszeń, w arkuszu „Zgłoś”, pasku „Cofnij”, przypomnieniu o bilecie, na Koncie, w logowaniu, rejestracji i dokumentach. Bez zmian w API, nawigacji i działaniu.
+- **Gotowe, gdy:**
+  - [ ] mapa zajmuje większość ekranu, a filtry mieszczą się w jednym rzędzie,
+  - [ ] grupa zgłoszeń na mapie nie wygląda jak przycisk aplikacji, a pinezki dają się odróżnić bez koloru,
+  - [ ] zgłoszenie nadal wymaga 2 dotknięć, a wszystkie 6 kategorii jest równorzędnych i widocznych bez przewijania na iPhonie 17e,
+  - [ ] przypomnienie o bilecie jest całe widoczne w trzech miejscach z T20,
+  - [ ] kontrast AA, pola min. 48 px, układ działa z dużą czcionką,
+  - [ ] zrzuty przed i po z symulatora obejrzał reviewer, a wszystkie dotychczasowe testy przechodzą.
+
 #### T24 – Próba generalna i README
-- **Zależy od:** T15, T16, T19, T20, T21, T23, T25
+- **Zależy od:** T15, T16, T19, T20, T21, T23, T25, T26, T27, T28
 - **Pliki:** `README.md`, poprawki błędów w dowolnym miejscu
 - **Zrób:** README: instalacja od zera, uruchomienie, adres IP i hotspot, konta, scenariusz, typowe problemy, znane ograniczenia. Przejście scenariusza na prawdziwych urządzeniach.
 - **Gotowe, gdy:**
@@ -668,8 +709,11 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
 | T23 | Smoke i obciążenie | T22 | DONE | Gemini / Claude |
-| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25 | TODO | |
+| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28 | TODO | |
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
+| T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | TODO | |
+| T27 | Wygląd: panel moderatora | T21 | TODO | |
+| T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
