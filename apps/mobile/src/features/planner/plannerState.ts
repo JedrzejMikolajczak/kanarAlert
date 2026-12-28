@@ -8,6 +8,7 @@ import {
 } from '@kanaralert/shared';
 import { isServerUnreachableError } from '../../api/errors';
 import type { LocationStatus } from '../../api/location';
+import { getFirstRideDepartAt, isJourneyDeparted } from './plannerTime';
 
 export type PlaceSelection = { kind: 'my_location' } | { kind: 'stop'; stop: StopGroup } | null;
 
@@ -26,6 +27,9 @@ export type BuildPlanRequestInput = PlannerPlacesState & {
 
 export type BuildPlanRequestResult =
   { ok: true; body: PlanBody } | { ok: false; field: 'from' | 'to' | 'general'; message: string };
+
+export type PreLocationValidationResult =
+  { ok: true } | { ok: false; field: 'from' | 'to'; message: string };
 
 export type PlannerResultState = 'idle' | 'loading' | 'offline' | 'error' | 'empty' | 'results';
 
@@ -48,6 +52,71 @@ export function swapPlannerPlaces(state: PlannerPlacesState): PlannerPlacesState
     to: state.from,
     toQuery: state.fromQuery,
   };
+}
+
+export function usesMyLocation(from: PlaceSelection, to: PlaceSelection): boolean {
+  return from?.kind === 'my_location' || to?.kind === 'my_location';
+}
+
+/**
+ * Zwraca komunikat błędu od razu przy polu, gdy „Skąd” i „Dokąd” wskazują to samo miejsce
+ * (ten sam przystanek albo „Moja lokalizacja” w obu polach).
+ */
+export function getSamePlaceValidationError(
+  from: PlaceSelection,
+  to: PlaceSelection,
+): string | null {
+  if (!from || !to) {
+    return null;
+  }
+  if (from.kind === 'stop' && to.kind === 'stop' && from.stop.id === to.stop.id) {
+    return MOBILE_TEXTS.planner.validation.sameStop;
+  }
+  if (from.kind === 'my_location' && to.kind === 'my_location') {
+    return MOBILE_TEXTS.planner.validation.sameLocation;
+  }
+  return null;
+}
+
+/**
+ * Walidacja pól przed ewentualnym odświeżeniem GPS, żeby nie czekać na GPS,
+ * gdy formularz jest niekompletny albo oba pola wskazują to samo miejsce.
+ */
+export function validatePlanPlacesBeforeLocation(
+  input: PlannerPlacesState,
+): PreLocationValidationResult {
+  if (!input.from) {
+    return {
+      ok: false,
+      field: 'from',
+      message:
+        input.fromQuery.trim().length > 0
+          ? MOBILE_TEXTS.planner.validation.selectFromSuggestion
+          : MOBILE_TEXTS.planner.validation.missingFrom,
+    };
+  }
+
+  if (!input.to) {
+    return {
+      ok: false,
+      field: 'to',
+      message:
+        input.toQuery.trim().length > 0
+          ? MOBILE_TEXTS.planner.validation.selectToSuggestion
+          : MOBILE_TEXTS.planner.validation.missingTo,
+    };
+  }
+
+  const samePlaceError = getSamePlaceValidationError(input.from, input.to);
+  if (samePlaceError !== null) {
+    return {
+      ok: false,
+      field: 'to',
+      message: samePlaceError,
+    };
+  }
+
+  return { ok: true };
 }
 
 function toPlaceInput(
@@ -80,26 +149,9 @@ function toPlaceInput(
  * Wpisany tekst bez wybranego przystanku z listy nie jest wyborem.
  */
 export function buildPlanRequest(input: BuildPlanRequestInput): BuildPlanRequestResult {
-  if (!input.from) {
-    return {
-      ok: false,
-      field: 'from',
-      message:
-        input.fromQuery.trim().length > 0
-          ? MOBILE_TEXTS.planner.validation.selectFromSuggestion
-          : MOBILE_TEXTS.planner.validation.missingFrom,
-    };
-  }
-
-  if (!input.to) {
-    return {
-      ok: false,
-      field: 'to',
-      message:
-        input.toQuery.trim().length > 0
-          ? MOBILE_TEXTS.planner.validation.selectToSuggestion
-          : MOBILE_TEXTS.planner.validation.missingTo,
-    };
+  const preCheck = validatePlanPlacesBeforeLocation(input);
+  if (!preCheck.ok) {
+    return preCheck;
   }
 
   const fromInput = toPlaceInput(input.from, input.locationCoords, input.locationStatus);
@@ -134,18 +186,6 @@ export function buildPlanRequest(input: BuildPlanRequestInput): BuildPlanRequest
     };
   }
 
-  if (
-    input.from.kind === 'stop' &&
-    input.to.kind === 'stop' &&
-    input.from.stop.id === input.to.stop.id
-  ) {
-    return {
-      ok: false,
-      field: 'general',
-      message: MOBILE_TEXTS.planner.validation.sameStop,
-    };
-  }
-
   const body: PlanBody = {
     from: fromInput,
     to: toInput,
@@ -153,6 +193,26 @@ export function buildPlanRequest(input: BuildPlanRequestInput): BuildPlanRequest
   };
 
   return { ok: true, body };
+}
+
+/**
+ * Określa, czy nad listą wyników pokazać spokojny pasek z przyciskiem „Szukaj od teraz”:
+ * - decyduje pierwsze połączenie zawierające przejazd (`kind === 'ride'`),
+ * - trasa wyłącznie piesza jest pomijana (pieszo można wyjść zawsze),
+ * - działa niezależnie od tego, czy wyszukano „Teraz” czy dla wybranej godziny
+ *   (dla godziny w przyszłości żaden przejazd jeszcze nie odjechał, więc pasek się nie pokaże).
+ */
+export function shouldShowSearchFromNowPrompt(input: {
+  readonly journeys: readonly Journey[] | undefined;
+  readonly nowMs: number;
+}): boolean {
+  const firstTransitJourney = input.journeys?.find(
+    (journey) => getFirstRideDepartAt(journey) !== null,
+  );
+  if (!firstTransitJourney) {
+    return false;
+  }
+  return isJourneyDeparted(firstTransitJourney, input.nowMs);
 }
 
 /**

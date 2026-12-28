@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type Journey, type PlanBody, type StopGroup } from '@kanaralert/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -32,15 +33,20 @@ import {
 } from './DepartureTimePicker';
 import { JourneyCard } from './JourneyCard';
 import { setPlannedJourneys } from './journeyStore';
+import { createPlannerSearchCoordinator } from './plannerLocation';
 import { PLAN_QUERY_OPTIONS } from './plannerQueryState';
 import {
   buildPlanRequest,
   classifyPlannerResult,
   getPlaceDisplayText,
+  getSamePlaceValidationError,
+  shouldShowSearchFromNowPrompt,
   swapPlannerPlaces,
+  usesMyLocation,
+  validatePlanPlacesBeforeLocation,
   type PlaceSelection,
 } from './plannerState';
-import { resolveCustomDeparture } from './plannerTime';
+import { isJourneyDeparted, resolveCustomDeparture } from './plannerTime';
 import { StopAutocompleteField } from './StopAutocompleteField';
 import { useScopedStickyQueryState } from './useScopedStickyQueryState';
 
@@ -64,6 +70,7 @@ export function PlannerScreenView() {
   const [timeMode, setTimeMode] = useState<DepartureTimeMode>('now');
   const [customTime, setCustomTime] = useState<CustomTimeValue | null>(null);
   const [clockTickMs, setClockTickMs] = useState<number>(() => appClock.nowMs());
+  const [isResolvingLocation, setIsResolvingLocation] = useState(false);
 
   const [validationError, setValidationError] = useState<{
     field: 'from' | 'to' | 'general';
@@ -71,18 +78,48 @@ export function PlannerScreenView() {
   } | null>(null);
 
   const searchSeqRef = useRef(0);
+  const submittingSearchRef = useRef(false);
   const [submittedSearch, setSubmittedSearch] = useState<SubmittedPlanSearch | null>(null);
 
-  // Odświeżaj etykietę „Teraz HH:MM” na podstawie appClock (nie zegara telefonu).
+  const searchCoordinator = useMemo(
+    () => createPlannerSearchCoordinator((resolving) => setIsResolvingLocation(resolving)),
+    [],
+  );
+
+  // Odświeżaj etykietę „Teraz HH:MM” i stan „Odjechało” według appClock (bez ponawiania zapytania).
   useEffect(() => {
     setClockTickMs(appClock.nowMs());
     const interval = setInterval(() => {
       setClockTickMs(appClock.nowMs());
-    }, 15_000);
-    return () => clearInterval(interval);
+    }, 10_000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        setClockTickMs(appClock.nowMs());
+      }
+    });
+    return () => {
+      clearInterval(interval);
+      appStateSub.remove();
+    };
   }, [config?.serverTime]);
 
-  // Jeśli użytkownik nie edytował „Skąd” i brak zgody na lokalizację,
+  // Przy powrocie na zakładkę odświeżamy sam zegar UI; przy wyjściu z ekranu anulujemy czekanie na GPS.
+  useFocusEffect(
+    useCallback(() => {
+      setClockTickMs(appClock.nowMs());
+      return () => {
+        searchCoordinator.cancel();
+      };
+    }, [searchCoordinator]),
+  );
+
+  useEffect(() => {
+    return () => {
+      searchCoordinator.cancel();
+    };
+  }, [searchCoordinator]);
+
+  // Jeśli użytkownik nie edytował „Skąd” i nie mamy żadnej dostępnej pozycji,
   // wyczyść pole, aby od razu można było wpisać przystanek bez blokowania.
   useEffect(() => {
     if (userEditedFromRef.current) {
@@ -91,7 +128,7 @@ export function PlannerScreenView() {
     if (
       location.status === 'denied' ||
       location.status === 'unavailable' ||
-      location.status === 'error'
+      (location.status === 'error' && location.coords === null)
     ) {
       setFrom(null);
       setFromQuery('');
@@ -117,12 +154,17 @@ export function PlannerScreenView() {
   const stickyPlan = useScopedStickyQueryState(submittedSearch?.id ?? 0, planQuery);
 
   useEffect(() => {
+    submittingSearchRef.current = false;
+  }, [submittedSearch?.id]);
+
+  useEffect(() => {
     if (stickyPlan.data?.journeys) {
       setPlannedJourneys(stickyPlan.data.journeys);
     }
   }, [stickyPlan.data]);
 
   const handleFromQueryChange = (text: string) => {
+    searchCoordinator.cancel();
     userEditedFromRef.current = true;
     setFrom(null);
     setFromQuery(text);
@@ -130,12 +172,14 @@ export function PlannerScreenView() {
   };
 
   const handleToQueryChange = (text: string) => {
+    searchCoordinator.cancel();
     setTo(null);
     setToQuery(text);
     setValidationError(null);
   };
 
   const handleSelectFromStop = (stop: StopGroup) => {
+    searchCoordinator.cancel();
     userEditedFromRef.current = true;
     setFrom({ kind: 'stop', stop });
     setFromQuery(stop.name);
@@ -143,12 +187,14 @@ export function PlannerScreenView() {
   };
 
   const handleSelectToStop = (stop: StopGroup) => {
+    searchCoordinator.cancel();
     setTo({ kind: 'stop', stop });
     setToQuery(stop.name);
     setValidationError(null);
   };
 
   const handleSelectFromMyLocation = () => {
+    searchCoordinator.cancel();
     userEditedFromRef.current = true;
     setFrom({ kind: 'my_location' });
     setFromQuery(MOBILE_TEXTS.planner.myLocationLabel);
@@ -156,12 +202,14 @@ export function PlannerScreenView() {
   };
 
   const handleSelectToMyLocation = () => {
+    searchCoordinator.cancel();
     setTo({ kind: 'my_location' });
     setToQuery(MOBILE_TEXTS.planner.myLocationLabel);
     setValidationError(null);
   };
 
   const handleClearFrom = () => {
+    searchCoordinator.cancel();
     userEditedFromRef.current = true;
     setFrom(null);
     setFromQuery('');
@@ -169,12 +217,14 @@ export function PlannerScreenView() {
   };
 
   const handleClearTo = () => {
+    searchCoordinator.cancel();
     setTo(null);
     setToQuery('');
     setValidationError(null);
   };
 
   const handleSwap = () => {
+    searchCoordinator.cancel();
     userEditedFromRef.current = true;
     const swapped = swapPlannerPlaces({ from, fromQuery, to, toQuery });
     setFrom(swapped.from);
@@ -184,27 +234,66 @@ export function PlannerScreenView() {
     setValidationError(null);
   };
 
-  const handleSearch = () => {
-    if (planQuery.isFetching) {
+  const executeSearch = async (modeOverride?: DepartureTimeMode) => {
+    if (planQuery.isFetching || searchCoordinator.isResolving() || submittingSearchRef.current) {
       return;
     }
     Keyboard.dismiss();
 
-    const nowMs = appClock.nowMs();
-    setClockTickMs(nowMs);
+    const effectiveTimeMode = modeOverride ?? timeMode;
+    if (modeOverride === 'now' && timeMode !== 'now') {
+      setTimeMode('now');
+    }
+
+    const preValidation = validatePlanPlacesBeforeLocation({
+      from,
+      fromQuery,
+      to,
+      toQuery,
+    });
+    if (!preValidation.ok) {
+      setValidationError({ field: preValidation.field, message: preValidation.message });
+      return;
+    }
+
+    const initiatedNowMs = appClock.nowMs();
+    setClockTickMs(initiatedNowMs);
 
     const departAtIso =
-      timeMode === 'custom' && customTime
-        ? resolveCustomDeparture(nowMs, customTime.hour, customTime.minute).iso
+      effectiveTimeMode === 'custom' && customTime
+        ? resolveCustomDeparture(initiatedNowMs, customTime.hour, customTime.minute).iso
         : undefined;
+
+    let resolvedCoords = location.coords;
+    let resolvedStatus = location.status;
+
+    if (usesMyLocation(from, to)) {
+      const coordinated = await searchCoordinator.resolveLocationForSearch({
+        location,
+        refreshLocation: location.refresh,
+        nowMs: () => appClock.nowMs(),
+      });
+
+      if (coordinated.outcome === 'ignored_busy' || coordinated.outcome === 'cancelled') {
+        return;
+      }
+
+      if (coordinated.result.ok) {
+        resolvedCoords = coordinated.result.coords;
+        resolvedStatus = 'granted';
+      } else {
+        resolvedCoords = null;
+        resolvedStatus = coordinated.result.status;
+      }
+    }
 
     const built = buildPlanRequest({
       from,
       fromQuery,
       to,
       toQuery,
-      locationCoords: location.coords,
-      locationStatus: location.status,
+      locationCoords: resolvedCoords,
+      locationStatus: resolvedStatus,
       departAtIso,
     });
 
@@ -214,6 +303,8 @@ export function PlannerScreenView() {
     }
 
     setValidationError(null);
+    setClockTickMs(appClock.nowMs());
+    submittingSearchRef.current = true;
     searchSeqRef.current += 1;
     setSubmittedSearch({
       id: searchSeqRef.current,
@@ -240,15 +331,35 @@ export function PlannerScreenView() {
     journeys: stickyPlan.data?.journeys,
   });
 
+  const isSearchBusy = isResolvingLocation || planQuery.isFetching;
+  const searchButtonText = isResolvingLocation
+    ? MOBILE_TEXTS.planner.resolvingLocationButton
+    : planQuery.isFetching
+      ? MOBILE_TEXTS.planner.searchingButton
+      : MOBILE_TEXTS.planner.searchButton;
+
+  const samePlaceError = getSamePlaceValidationError(from, to);
+  const fromError = validationError?.field === 'from' ? validationError.message : null;
+  const toError =
+    (validationError?.field === 'to' ? validationError.message : null) ?? samePlaceError;
+
   const hasLocation = location.coords !== null;
   const locationHint =
     location.status === 'denied'
       ? MOBILE_TEXTS.location.statusDenied
       : location.status === 'unavailable'
         ? MOBILE_TEXTS.location.statusUnavailable
-        : location.status === 'error'
+        : location.status === 'error' && location.coords === null
           ? MOBILE_TEXTS.location.statusError
           : null;
+
+  const showSearchFromNowPrompt =
+    resultState === 'results' &&
+    submittedSearch !== null &&
+    shouldShowSearchFromNowPrompt({
+      journeys: stickyPlan.data?.journeys,
+      nowMs: clockTickMs,
+    });
 
   return (
     <ScreenContainer>
@@ -267,13 +378,7 @@ export function PlannerScreenView() {
 
             {locationHint ? <Text style={styles.locationHintText}>{locationHint}</Text> : null}
 
-            <View
-              style={[
-                styles.pairBox,
-                (validationError?.field === 'from' || validationError?.field === 'to') &&
-                  styles.pairBoxError,
-              ]}
-            >
+            <View style={[styles.pairBox, Boolean(fromError || toError) && styles.pairBoxError]}>
               <View style={styles.pairInputs}>
                 <StopAutocompleteField
                   embedded
@@ -283,7 +388,7 @@ export function PlannerScreenView() {
                   selection={from}
                   query={fromQuery}
                   hasLocation={hasLocation}
-                  errorMessage={validationError?.field === 'from' ? validationError.message : null}
+                  errorMessage={fromError}
                   onChangeQuery={handleFromQueryChange}
                   onSelectStop={handleSelectFromStop}
                   onSelectMyLocation={handleSelectFromMyLocation}
@@ -298,7 +403,7 @@ export function PlannerScreenView() {
                   selection={to}
                   query={toQuery}
                   hasLocation={hasLocation}
-                  errorMessage={validationError?.field === 'to' ? validationError.message : null}
+                  errorMessage={toError}
                   onChangeQuery={handleToQueryChange}
                   onSelectStop={handleSelectToStop}
                   onSelectMyLocation={handleSelectToMyLocation}
@@ -327,8 +432,12 @@ export function PlannerScreenView() {
               nowMs={clockTickMs}
               mode={timeMode}
               customTime={customTime}
-              onSelectNow={() => setTimeMode('now')}
+              onSelectNow={() => {
+                searchCoordinator.cancel();
+                setTimeMode('now');
+              }}
               onSelectCustomTime={(time) => {
+                searchCoordinator.cancel();
                 setCustomTime(time);
                 setTimeMode('custom');
               }}
@@ -342,22 +451,20 @@ export function PlannerScreenView() {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={MOBILE_TEXTS.planner.searchButton}
-              accessibilityState={{ busy: planQuery.isFetching, disabled: planQuery.isFetching }}
-              disabled={planQuery.isFetching}
-              onPress={handleSearch}
+              accessibilityLabel={searchButtonText}
+              accessibilityState={{ busy: isSearchBusy, disabled: isSearchBusy }}
+              disabled={isSearchBusy}
+              onPress={() => void executeSearch()}
               style={({ pressed }) => [
                 styles.searchButton,
-                (pressed || planQuery.isFetching) && styles.searchButtonPressed,
+                (pressed || isSearchBusy) && styles.searchButtonPressed,
               ]}
             >
-              {planQuery.isFetching ? (
+              {isSearchBusy ? (
                 <ActivityIndicator size="small" color={colors.textOnPrimary} />
               ) : null}
               <Text maxFontSizeMultiplier={1.35} style={styles.searchButtonLabel}>
-                {planQuery.isFetching
-                  ? MOBILE_TEXTS.planner.searchingButton
-                  : MOBILE_TEXTS.planner.searchButton}
+                {searchButtonText}
               </Text>
             </Pressable>
           </View>
@@ -397,8 +504,35 @@ export function PlannerScreenView() {
 
               {resultState === 'results' && stickyPlan.data ? (
                 <View style={styles.journeysList}>
+                  {showSearchFromNowPrompt ? (
+                    <View style={styles.staleResultsBar}>
+                      <Text style={styles.staleResultsText}>
+                        {MOBILE_TEXTS.planner.states.departedNotice}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={MOBILE_TEXTS.planner.states.searchFromNowButton}
+                        accessibilityState={{ busy: isSearchBusy, disabled: isSearchBusy }}
+                        disabled={isSearchBusy}
+                        onPress={() => void executeSearch('now')}
+                        style={({ pressed }) => [
+                          styles.searchFromNowButton,
+                          (pressed || isSearchBusy) && styles.searchFromNowButtonPressed,
+                        ]}
+                      >
+                        <Text maxFontSizeMultiplier={1.35} style={styles.searchFromNowLabel}>
+                          {MOBILE_TEXTS.planner.states.searchFromNowButton}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                   {stickyPlan.data.journeys.map((journey) => (
-                    <JourneyCard key={journey.id} journey={journey} onPress={handleOpenJourney} />
+                    <JourneyCard
+                      key={journey.id}
+                      journey={journey}
+                      departed={isJourneyDeparted(journey, clockTickMs)}
+                      onPress={handleOpenJourney}
+                    />
                   ))}
                 </View>
               ) : null}
@@ -498,5 +632,39 @@ const styles = StyleSheet.create({
   },
   journeysList: {
     backgroundColor: colors.background,
+  },
+  staleResultsBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
+  },
+  staleResultsText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    flexShrink: 1,
+  },
+  searchFromNowButton: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchFromNowButtonPressed: {
+    backgroundColor: colors.surfaceMuted,
+  },
+  searchFromNowLabel: {
+    ...typography.bodyBold,
+    color: colors.textPrimary,
   },
 });

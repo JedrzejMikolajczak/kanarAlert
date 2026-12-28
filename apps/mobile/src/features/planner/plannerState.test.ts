@@ -1,11 +1,14 @@
-import { MOBILE_TEXTS, PlanBodySchema, type StopGroup } from '@kanaralert/shared';
+import { MOBILE_TEXTS, PlanBodySchema, type Journey, type StopGroup } from '@kanaralert/shared';
 import { describe, expect, it } from 'vitest';
 import { ApiClientError } from '../../api/errors';
 import {
   buildPlanRequest,
   classifyPlannerResult,
   getAutocompleteListState,
+  getSamePlaceValidationError,
+  shouldShowSearchFromNowPrompt,
   swapPlannerPlaces,
+  validatePlanPlacesBeforeLocation,
 } from './plannerState';
 
 const STOP_POLITECHNIKA: StopGroup = {
@@ -124,9 +127,190 @@ describe('plannerState', () => {
     });
     expect(sameStop).toEqual({
       ok: false,
-      field: 'general',
+      field: 'to',
       message: MOBILE_TEXTS.planner.validation.sameStop,
     });
+
+    const bothMyLocation = buildPlanRequest({
+      from: { kind: 'my_location' },
+      fromQuery: MOBILE_TEXTS.planner.myLocationLabel,
+      to: { kind: 'my_location' },
+      toQuery: MOBILE_TEXTS.planner.myLocationLabel,
+      locationCoords: null,
+    });
+    expect(bothMyLocation).toEqual({
+      ok: false,
+      field: 'to',
+      message: MOBILE_TEXTS.planner.validation.sameLocation,
+    });
+  });
+
+  it('od razu wykrywa to samo miejsce w obu polach (ten sam przystanek albo 2× Moja lokalizacja)', () => {
+    expect(
+      getSamePlaceValidationError(
+        { kind: 'stop', stop: STOP_POLITECHNIKA },
+        { kind: 'stop', stop: STOP_POLITECHNIKA },
+      ),
+    ).toBe(MOBILE_TEXTS.planner.validation.sameStop);
+
+    expect(getSamePlaceValidationError({ kind: 'my_location' }, { kind: 'my_location' })).toBe(
+      MOBILE_TEXTS.planner.validation.sameLocation,
+    );
+
+    expect(
+      getSamePlaceValidationError(
+        { kind: 'my_location' },
+        { kind: 'stop', stop: STOP_SOBIESKIEGO },
+      ),
+    ).toBeNull();
+
+    expect(
+      validatePlanPlacesBeforeLocation({
+        from: { kind: 'my_location' },
+        fromQuery: MOBILE_TEXTS.planner.myLocationLabel,
+        to: { kind: 'my_location' },
+        toQuery: MOBILE_TEXTS.planner.myLocationLabel,
+      }),
+    ).toEqual({
+      ok: false,
+      field: 'to',
+      message: MOBILE_TEXTS.planner.validation.sameLocation,
+    });
+  });
+
+  it('pokazuje „Szukaj od teraz”, gdy odjechało pierwsze połączenie z przejazdem (niezależnie od trybu i z pominięciem tras pieszych)', () => {
+    const walkOnlyJourney: Journey = {
+      id: 'j-walk',
+      departAt: '2026-12-16T15:30:00+01:00',
+      arriveAt: '2026-12-16T15:36:00+01:00',
+      durationS: 6 * 60,
+      transfers: 0,
+      walkM: 420,
+      legs: [
+        {
+          kind: 'walk',
+          from: 'Moja lokalizacja',
+          to: 'Politechnika',
+          departAt: '2026-12-16T15:30:00+01:00',
+          arriveAt: '2026-12-16T15:36:00+01:00',
+          distanceM: 420,
+          path: [],
+        },
+      ],
+    };
+
+    const walkThenRideJourney: Journey = {
+      id: 'j-1',
+      departAt: '2026-12-16T15:33:07+01:00',
+      arriveAt: '2026-12-16T16:00:00+01:00',
+      durationS: 27 * 60,
+      transfers: 0,
+      walkM: 423,
+      legs: [
+        {
+          kind: 'walk',
+          from: 'Moja lokalizacja',
+          to: 'Politechnika',
+          departAt: '2026-12-16T15:33:07+01:00',
+          arriveAt: '2026-12-16T15:39:00+01:00',
+          distanceM: 423,
+          path: [],
+        },
+        {
+          kind: 'ride',
+          line: '16',
+          mode: 'tram',
+          headsign: 'Os. Sobieskiego',
+          color: '#7C3AED',
+          from: 'Politechnika',
+          to: 'Os. Sobieskiego',
+          departAt: '2026-12-16T15:39:00+01:00',
+          arriveAt: '2026-12-16T16:00:00+01:00',
+          stops: [],
+          path: [],
+        },
+      ],
+    };
+
+    const futureCustomJourney: Journey = {
+      id: 'j-future',
+      departAt: '2026-12-16T16:05:00+01:00',
+      arriveAt: '2026-12-16T16:26:00+01:00',
+      durationS: 21 * 60,
+      transfers: 0,
+      walkM: 0,
+      legs: [
+        {
+          kind: 'ride',
+          line: '16',
+          mode: 'tram',
+          headsign: 'Os. Sobieskiego',
+          color: '#7C3AED',
+          from: 'Politechnika',
+          to: 'Os. Sobieskiego',
+          departAt: '2026-12-16T16:05:00+01:00',
+          arriveAt: '2026-12-16T16:26:00+01:00',
+          stops: [],
+          path: [],
+        },
+      ],
+    };
+
+    // Sama trasa piesza (lub bez odcinków przejazdu) nigdy nie uruchamia paska
+    expect(
+      shouldShowSearchFromNowPrompt({
+        journeys: [walkOnlyJourney],
+        nowMs: Date.parse('2026-12-16T15:45:00+01:00'),
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowSearchFromNowPrompt({
+        journeys: [{ ...walkOnlyJourney, id: 'j-empty-legs', legs: [] }],
+        nowMs: Date.parse('2026-12-16T15:31:00+01:00'),
+      }),
+    ).toBe(false);
+
+    // Trasa piesza jest pierwsza, a potem przejazd: liczy się dopiero odjazd przejazdu (15:39),
+    // więc o 15:38 (między wyjściem pieszo 15:33 a odjazdem 15:39) paska jeszcze nie ma
+    expect(
+      shouldShowSearchFromNowPrompt({
+        journeys: [walkOnlyJourney, walkThenRideJourney],
+        nowMs: Date.parse('2026-12-16T15:38:00+01:00'),
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowSearchFromNowPrompt({
+        journeys: [walkOnlyJourney, walkThenRideJourney],
+        nowMs: Date.parse('2026-12-16T15:39:59+01:00'),
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowSearchFromNowPrompt({
+        journeys: [walkOnlyJourney, walkThenRideJourney],
+        nowMs: Date.parse('2026-12-16T15:40:00+01:00'),
+      }),
+    ).toBe(true);
+
+    // Wybrana godzina w przyszłości (16:05 o 15:30): brak paska; gdy minie (16:20): pasek jest widoczny
+    expect(
+      shouldShowSearchFromNowPrompt({
+        journeys: [futureCustomJourney],
+        nowMs: Date.parse('2026-12-16T15:30:00+01:00'),
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowSearchFromNowPrompt({
+        journeys: [futureCustomJourney],
+        nowMs: Date.parse('2026-12-16T16:20:00+01:00'),
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldShowSearchFromNowPrompt({
+        journeys: [],
+        nowMs: Date.parse('2026-12-16T15:45:00+01:00'),
+      }),
+    ).toBe(false);
   });
 
   it('rozróżnia ustalanie lokalizacji (loading) od braku dostępu do lokalizacji', () => {

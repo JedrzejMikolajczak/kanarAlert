@@ -89,15 +89,20 @@ export function formatStopsCount(count: number): string {
 
 /**
  * Buduje jedno zwięzłe zdanie po polsku dla czytnika ekranu (VoiceOver / TalkBack)
- * opisujące całą kartę połączenia.
+ * opisujące całą kartę połączenia (wraz ze statusem „Odjechało”, jeśli dotyczy).
  */
-export function formatJourneyAccessibilityLabel(journey: Journey): string {
+export function formatJourneyAccessibilityLabel(
+  journey: Journey,
+  options?: { readonly departed?: boolean },
+): string {
   const departTime = formatWarsawTimeHHMM(journey.departAt);
   const arriveTime = formatWarsawTimeHHMM(journey.arriveAt);
   const dayDiff = getWarsawDayDiff(journey.departAt, journey.arriveAt);
   const arriveSuffix = dayDiff > 0 ? ' następnego dnia' : '';
   const durationText = formatDurationSpoken(journey.durationS);
   const walkOnly = isWalkOnlyJourney(journey);
+  const isDeparted = Boolean(options?.departed) && !walkOnly;
+  const departedPrefix = isDeparted ? `${MOBILE_TEXTS.planner.card.departedBadge}. ` : '';
 
   if (walkOnly) {
     const walkText = formatDistanceSpoken(journey.walkM);
@@ -126,5 +131,5 @@ export function formatJourneyAccessibilityLabel(journey: Journey): string {
     parts.push(`dojście ${formatDistanceSpoken(journey.walkM)}`);
   }
 
-  return `${parts.join(', ')}.`;
+  return `${departedPrefix}${parts.join(', ')}.`;
 }

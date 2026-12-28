@@ -1,6 +1,8 @@
-import { MOBILE_TEXTS } from '@kanaralert/shared';
+import { MOBILE_TEXTS, type Journey } from '@kanaralert/shared';
 
 export const WARSAW_TIME_ZONE = 'Europe/Warsaw';
+
+const ONE_MINUTE_MS = 60_000;
 
 export type WarsawDateTimeParts = {
   year: number;
@@ -205,4 +207,40 @@ export function resolveCustomDeparture(
 export function warsawTimeToPickerDate(nowMs: number, hour: number, minute: number): Date {
   const nowParts = getWarsawParts(nowMs);
   return new Date(nowParts.year, nowParts.month - 1, nowParts.day, hour, minute, 0, 0);
+}
+
+/**
+ * Sprawdza, czy podany znacznik czasu (HH:MM) minął względem `nowMs` z `appClock`.
+ * Porównanie odbywa się w dokładności do minuty, spójnie z wyświetlanym HH:MM:
+ * dla 15:39 o 15:39:59 nadal zwraca `false`, a od 15:40:00 zwraca `true`.
+ * Działa poprawnie również przy przejściu przez północ (porównuje znaczniki epoch).
+ */
+export function isDepartureTimePassed(departAtIso: string, nowMs: number): boolean {
+  const departMs = parseIsoToMs(departAtIso);
+  if (departMs === null || !Number.isFinite(nowMs)) {
+    return false;
+  }
+  return Math.floor(nowMs / ONE_MINUTE_MS) > Math.floor(departMs / ONE_MINUTE_MS);
+}
+
+/**
+ * Zwraca czas odjazdu pierwszego odcinka przejazdu (`kind === 'ride'`) w połączeniu
+ * lub `null`, gdy trasa jest wyłącznie piesza (nie ma pojazdu, który może odjechać).
+ */
+export function getFirstRideDepartAt(journey: Pick<Journey, 'legs'>): string | null {
+  const firstRide = journey.legs.find((leg) => leg.kind === 'ride');
+  return firstRide ? firstRide.departAt : null;
+}
+
+/**
+ * Sprawdza, czy pierwszy pojazd połączenia już odjechał według `appClock`.
+ * - Dla trasy z dojściem pieszym decyduje odjazd pierwszego przejazdu (`ride`), nie godzina wyjścia z domu.
+ * - Trasa wyłącznie piesza nigdy nie jest „odjechana”.
+ */
+export function isJourneyDeparted(journey: Pick<Journey, 'legs'>, nowMs: number): boolean {
+  const firstRideDepartAt = getFirstRideDepartAt(journey);
+  if (firstRideDepartAt === null) {
+    return false;
+  }
+  return isDepartureTimePassed(firstRideDepartAt, nowMs);
 }

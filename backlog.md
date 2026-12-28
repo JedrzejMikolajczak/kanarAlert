@@ -751,7 +751,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T27 | Wygląd: panel moderatora | T21 | DONE | Gemini / Claude |
 | T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | DONE | Gemini / Claude |
 | T29 | Demo jednym poleceniem | T22, T23 | DONE | Gemini / Claude |
-| T30 | Planuj: świeże położenie i godziny | T26 | TODO | |
+| T30 | Planuj: świeże położenie i godziny | T26 | DONE | Gemini / Claude |
 | T31 | Mapa i Zgłoś: aktualny przystanek | T28 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
@@ -964,3 +964,9 @@ Zrobione: `npm run demo` (opcje `--admin`, `--ip`, `--api-port`, `--app-port`, `
 Sprawdzone: `npm ci && npm run check` (364/364); świeży klon: `npm ci`, demo z `--admin` w prawdziwym TTY (import GTFS, `/health` 200, QR), `Ctrl+C` bez pozostałych procesów i portów; drugi start nie zmienia `.env`; paczka Metro przy starym `apps/mobile/.env` i dwóch różnych `--ip` daje w działaniu nowy adres i mocki=0; komunikaty: zajęte porty (3), błędny `--ip`, brak i uszkodzony GTFS, niepełny `.env`, brak sieci (podstawione interfejsy), brak `node_modules`. Nie skanowano kodu QR telefonem.
 Odstępstwa od planu: jedna linia w `vitest.config.mts`, żeby `npm run check` obejmował testy `scripts/demo*.test.ts`.
 Następny agent musi wiedzieć: do README (T24): demo uruchamia `npm run demo`; logi w `.agent/demo-api.log` i `.agent/demo-admin.log`; stary adres z `apps/mobile/.env` nadal widać w paczce, ale zmienne procesu go nadpisują; panel słucha tylko na `localhost`.
+
+### 2026-12-28 · T30 · Gemini, review: Claude
+Zrobione: „Moja lokalizacja” w Planuj odświeża GPS starszy niż 1 min (limit 3 s, zapasowo pozycja do 5 min); połączenie, którego pierwszy przejazd odjechał, ma etykietę „Odjechało”, a pasek „Szukaj od teraz” działa jednym dotknięciem; wyniki nie odświeżają się same.
+Sprawdzone: `npm ci && npm run check` → 0 (58 plików, 386/386); `vitest run` dla lokalizacji i planera oraz tymczasowa sonda (błąd GPS z zachowaną pozycją nie pyta o podpowiedź w „Zgłoś”, trasa bez przejazdu nie daje paska) → 48/48; `expo export` → 0; przegląd diffu: brak nowych `Date.now`, `new Date()` i `console`. Nie uruchamiałem symulatora ani telefonu.
+Odstępstwa od planu: 5 nowych tekstów w `packages/shared/src/texts.ts` (poza listą plików zadania).
+Następny agent musi wiedzieć: `useLocation` zachowuje teraz `coords` przy `loading` i `error`, więc nie traktuj samego `coords !== null` jako świeżej pozycji (sprawdzaj `status` lub `updatedAtMs`); `refresh()` zwraca `LocationState` i dołącza do trwającego odczytu, a bez `timeoutMs` czeka do jego końca; w T24 sprawdzić na telefonie ruch z „Moją lokalizacją”, „Szukaj od teraz”, powrót sieci i aplikacji oraz zawijanie `·` przy dużej czcionce.

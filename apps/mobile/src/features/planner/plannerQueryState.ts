@@ -15,6 +15,7 @@ export const PLAN_QUERY_OPTIONS = {
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
   refetchOnMount: false,
+  refetchInterval: false,
 } as const;
 
 export type ScopedStickyQueryMemory = {

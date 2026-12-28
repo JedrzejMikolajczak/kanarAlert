@@ -144,6 +144,15 @@ describe('plannerFormatting', () => {
     expect(formatJourneyAccessibilityLabel(WALK_ONLY_JOURNEY)).toBe(
       'Trasa piesza: wyjście 15:30, przyjście 15:36, czas 6 minut, dystans 420 metrów.',
     );
+
+    expect(formatJourneyAccessibilityLabel(DIRECT_JOURNEY, { departed: true })).toBe(
+      'Odjechało. Połączenie: odjazd 15:39, przyjazd 16:00, czas przejazdu 21 minut, bezpośrednio, linia 16, dojście 120 metrów.',
+    );
+
+    // Trasa wyłącznie piesza nigdy nie dostaje przedrostka „Odjechało.”
+    expect(formatJourneyAccessibilityLabel(WALK_ONLY_JOURNEY, { departed: true })).toBe(
+      'Trasa piesza: wyjście 15:30, przyjście 15:36, czas 6 minut, dystans 420 metrów.',
+    );
   });
 
   it('zapewnia kontrast dla białych linii (#FFFFFF) na mapie', () => {

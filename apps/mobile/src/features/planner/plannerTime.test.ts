@@ -1,10 +1,14 @@
+import type { Journey } from '@kanaralert/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildWarsawIso,
   formatWarsawDateShort,
   formatWarsawTimeHHMM,
+  getFirstRideDepartAt,
   getWarsawDayDiff,
   getWarsawParts,
+  isDepartureTimePassed,
+  isJourneyDeparted,
   resolveCustomDeparture,
   warsawTimeToPickerDate,
 } from './plannerTime';
@@ -68,5 +72,102 @@ describe('plannerTime (Europe/Warsaw)', () => {
     const pickerDate = warsawTimeToPickerDate(demoNowMs, 17, 45);
     expect(pickerDate.getHours()).toBe(17);
     expect(pickerDate.getMinutes()).toBe(45);
+  });
+
+  it('wykrywa minięcie godziny odjazdu dokładnie na granicy minuty (także przy niezerowych sekundach)', () => {
+    const departAt = '2026-12-16T15:39:00+01:00';
+    expect(isDepartureTimePassed(departAt, Date.parse('2026-12-16T15:38:59+01:00'))).toBe(false);
+    expect(isDepartureTimePassed(departAt, Date.parse('2026-12-16T15:39:00+01:00'))).toBe(false);
+    expect(isDepartureTimePassed(departAt, Date.parse('2026-12-16T15:39:59+01:00'))).toBe(false);
+    expect(isDepartureTimePassed(departAt, Date.parse('2026-12-16T15:40:00+01:00'))).toBe(true);
+
+    const departWithSeconds = '2026-12-16T15:39:30+01:00';
+    expect(isDepartureTimePassed(departWithSeconds, Date.parse('2026-12-16T15:39:59+01:00'))).toBe(
+      false,
+    );
+    expect(isDepartureTimePassed(departWithSeconds, Date.parse('2026-12-16T15:40:00+01:00'))).toBe(
+      true,
+    );
+  });
+
+  it('poprawnie rozpoznaje „Odjechało” przy przejściu przez północ', () => {
+    const beforeMidnight = '2026-12-16T23:59:00+01:00';
+    expect(isDepartureTimePassed(beforeMidnight, Date.parse('2026-12-16T23:59:59+01:00'))).toBe(
+      false,
+    );
+    expect(isDepartureTimePassed(beforeMidnight, Date.parse('2026-12-17T00:00:00+01:00'))).toBe(
+      true,
+    );
+
+    const afterMidnight = '2026-12-17T00:02:00+01:00';
+    expect(isDepartureTimePassed(afterMidnight, Date.parse('2026-12-16T23:58:00+01:00'))).toBe(
+      false,
+    );
+    expect(isDepartureTimePassed(afterMidnight, Date.parse('2026-12-17T00:02:59+01:00'))).toBe(
+      false,
+    );
+    expect(isDepartureTimePassed(afterMidnight, Date.parse('2026-12-17T00:03:00+01:00'))).toBe(
+      true,
+    );
+
+    expect(isDepartureTimePassed('niepoprawna-data', demoNowMs)).toBe(false);
+  });
+
+  it('liczy „Odjechało” od pierwszego odcinka przejazdu, a nie od wcześniejszego wyjścia pieszo', () => {
+    const walkThenRide: Pick<Journey, 'legs'> = {
+      legs: [
+        {
+          kind: 'walk',
+          from: 'Moja lokalizacja',
+          to: 'Politechnika',
+          departAt: '2026-12-16T15:33:07+01:00',
+          arriveAt: '2026-12-16T15:39:00+01:00',
+          distanceM: 423,
+          path: [],
+        },
+        {
+          kind: 'ride',
+          line: '16',
+          mode: 'tram',
+          headsign: 'Os. Sobieskiego',
+          color: '#7C3AED',
+          from: 'Politechnika',
+          to: 'Os. Sobieskiego',
+          departAt: '2026-12-16T15:39:00+01:00',
+          arriveAt: '2026-12-16T16:00:00+01:00',
+          stops: [],
+          path: [],
+        },
+      ],
+    };
+
+    expect(getFirstRideDepartAt(walkThenRide)).toBe('2026-12-16T15:39:00+01:00');
+    // Między wyjściem pieszo (15:33) a odjazdem tramwaju (15:39): tramwaj jeszcze nie odjechał
+    expect(isJourneyDeparted(walkThenRide, Date.parse('2026-12-16T15:35:00+01:00'))).toBe(false);
+    expect(isJourneyDeparted(walkThenRide, Date.parse('2026-12-16T15:38:00+01:00'))).toBe(false);
+    expect(isJourneyDeparted(walkThenRide, Date.parse('2026-12-16T15:39:59+01:00'))).toBe(false);
+    // Dopiero po minięciu minuty odjazdu pierwszego przejazdu (15:40): Odjechało
+    expect(isJourneyDeparted(walkThenRide, Date.parse('2026-12-16T15:40:00+01:00'))).toBe(true);
+  });
+
+  it('nigdy nie oznacza trasy wyłącznie pieszej ani trasy bez przejazdu jako „Odjechało”', () => {
+    const walkOnly: Pick<Journey, 'legs'> = {
+      legs: [
+        {
+          kind: 'walk',
+          from: 'Moja lokalizacja',
+          to: 'Bałtyk',
+          departAt: '2026-12-16T15:30:00+01:00',
+          arriveAt: '2026-12-16T15:36:00+01:00',
+          distanceM: 420,
+          path: [],
+        },
+      ],
+    };
+
+    expect(getFirstRideDepartAt(walkOnly)).toBeNull();
+    expect(isJourneyDeparted(walkOnly, Date.parse('2026-12-16T15:31:00+01:00'))).toBe(false);
+    expect(isJourneyDeparted(walkOnly, Date.parse('2026-12-16T16:30:00+01:00'))).toBe(false);
+    expect(isJourneyDeparted({ legs: [] }, Date.parse('2026-12-16T16:30:00+01:00'))).toBe(false);
   });
 });

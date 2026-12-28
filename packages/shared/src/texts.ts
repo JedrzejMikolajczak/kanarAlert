@@ -235,6 +235,7 @@ export const MOBILE_TEXTS = {
     timePickerCancel: 'Anuluj',
     searchButton: 'Szukaj połączeń',
     searchingButton: 'Szukam połączeń…',
+    resolvingLocationButton: 'Ustalam lokalizację…',
     loadingSuggestions: 'Szukam przystanków…',
     noSuggestions: 'Nie znaleziono pasujących przystanków.',
     suggestionsError: 'Nie udało się pobrać podpowiedzi przystanków.',
@@ -246,6 +247,7 @@ export const MOBILE_TEXTS = {
       locationLoading: 'Ustalam lokalizację… Poczekaj chwilę lub wybierz przystanek z listy.',
       locationUnavailable: 'Brak dostępu do lokalizacji. Wybierz przystanek z listy.',
       sameStop: 'Przystanek początkowy i końcowy muszą być różne.',
+      sameLocation: 'Miejsce początkowe i docelowe muszą być różne.',
     },
     states: {
       initialTitle: 'Zaplanuj przejazd',
@@ -257,6 +259,8 @@ export const MOBILE_TEXTS = {
         'Nie znaleziono połączeń dla wybranej trasy i godziny. Spróbuj wybrać inną godzinę lub inne przystanki.',
       errorTitle: 'Nie udało się wyszukać połączeń',
       offlineTitle: 'Brak połączenia z serwerem',
+      departedNotice: 'Pierwsze połączenie już odjechało.',
+      searchFromNowButton: 'Szukaj od teraz',
     },
     card: {
       direct: 'Bezpośrednio',
@@ -264,6 +268,7 @@ export const MOBILE_TEXTS = {
       walkOnlyTitle: 'Trasa piesza',
       walkPrefix: 'Dojście',
       nextDayBadge: '+1 dzień',
+      departedBadge: 'Odjechało',
       tramMode: 'Tramwaj',
       busMode: 'Autobus',
     },
