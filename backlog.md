@@ -663,7 +663,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T16 | Odjazdy (ekran) | T14 | DONE | Gemini / Claude |
 | T17 | Konto (ekran) | T14 | DONE | Gemini / Claude |
 | T18 | Mapa i głosowanie | T14, T17 | DONE | człowiek |
-| T19 | Zgłaszanie | T17, T18 | BLOCKED | Gemini / Claude |
+| T19 | Zgłaszanie | T17, T18 | DONE | człowiek |
 | T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
@@ -845,3 +845,6 @@ Zrobione: zgłaszanie w 2 dotknięciach (`apps/mobile/src/features/report/**`): 
 Sprawdzone: `npm ci && npm run check` → 0 (54 pliki, 343 testy); `npx expo export` → paczki iOS i Android; własny skrypt na tymczasowym API z pełnym GTFS, używający klienta HTTP i logiki aplikacji (bez interfejsu): podpowiedź Rondo Kaponiera, linia 169; trzy jednoczesne wysłania → jeden `POST`; ręczny wybór przystanku „Politechnika” bez podpowiedzi → zgłoszenie; cofnięcie działa; szóste zgłoszenie → „Kolejne zgłoszenie o 16:30.”. NIE sprawdzone: interfejs na symulatorze ani telefonie (dotykanie, klawiatura, układ, VoiceOver). Człowiek ma sprawdzić w Expo Go: (1) zalogowany: „Zgłoś” → „Kontrola biletów” wysyła zgłoszenie 2 dotknięciami, pasek „Cofnij” działa przez 10 s także po zmianie zakładki i wycofanie usuwa pinezkę; (2) bez lokalizacji (`demoLocation: null`, odmowa zgody): wpisanie „Politechnika” w arkuszu nie chowa klawiatury, przystanek da się wybrać i wysłać zgłoszenie, zmiana linii działa; (3) szybkie podwójne dotknięcie kafelka daje jedną pinezkę; (4) 6. zgłoszenie w godzinie pokazuje czytelny komunikat z godziną; (5) przy otwartej karcie na Mapie przycisk „Zgłoś” znika, a na Planuj i Odjazdach jest widoczny; (6) gość: zgłoszenie → rejestracja → wysyła się raz.
 Odstępstwa od planu: poza `features/report/**` zmienione `app/(tabs)/_layout.tsx` (osadzenie nakładki), `MapScreenView.tsx` (ukrywanie przycisku przy otwartym panelu), `StopSearchInput.tsx` (prop `onFocus`), dolny margines list w Planuj, Odjazdach, wyszukiwarce i liście zgłoszeń oraz `MOBILE_TEXTS.report` w `packages/shared`.
 Następny agent musi wiedzieć: T20 przekazuje `ticketReminderSlot` do `ReportOverlay` (widoczny w pasku potwierdzenia tylko dla `ticket_control`; pasek znika po 10 s). Drobne, nienaprawione: arkusz zostawiony otwarty nie odświeża przystanku z podpowiedzi, więc dotknięcie kafelka po kilku minutach wyśle stary przystanek (jest widoczny na górze arkusza).
+
+### 2026-12-28 · T19 · człowiek
+Człowiek potwierdził działanie zgłaszania na telefonie słowami „zglaszanie dziala” po otrzymaniu listy 6 kroków: gość i logowanie z jednym wysłaniem, podwójne dotknięcie kafelka, „Cofnij” po zmianie zakładki, ręczny wybór przystanku i linii, ukrywanie „Zgłoś” przy otwartej karcie na Mapie, limit z godziną. Wyników poszczególnych kroków osobno nie podał.
