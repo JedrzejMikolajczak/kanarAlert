@@ -183,6 +183,7 @@ scripts/              demo-reset, smoke, load
 |---|---|
 | `npm run dev:api` / `dev:mobile` / `dev:admin` | uruchamia część |
 | `npm run gtfs:import` | ZIP → SQLite |
+| `npm run demo` | API, aplikacja z kodem QR i (z `-- --admin`) panel jednym poleceniem |
 | `npm run demo:reset` | czyści dane użytkowników i ładuje seed |
 | `npm run check` | typecheck + lint + testy, wszystkie pakiety |
 | `npm run smoke` | test całej pętli po HTTP |
@@ -669,8 +670,43 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
   - [ ] kontrast AA, pola min. 48 px, układ działa z dużą czcionką,
   - [ ] zrzuty przed i po z symulatora obejrzał reviewer, a wszystkie dotychczasowe testy przechodzą.
 
+#### T29 – Demo jednym poleceniem
+- **Zależy od:** T22, T23
+- **Pliki:** `scripts/demo.ts`, `scripts/demo*.ts`, `package.json`, `.env.example`
+- **Zrób:** `npm run demo` uruchamia na laptopie API i aplikację (Expo z kodem QR), a z opcją `--admin` także panel. Sam wykrywa adres IP w sieci lokalnej, przygotowuje brakującą konfigurację i dane, wypisuje konta demo. Bez nowych zależności.
+- **Gotowe, gdy:**
+  - [ ] na świeżym klonie po `npm ci` jedno polecenie doprowadza do działającego API i kodu QR, bez ręcznej edycji plików,
+  - [ ] istniejący `.env` nie jest nadpisywany, a sekrety nie trafiają do repo,
+  - [ ] po zmianie sieci aplikacja dostaje nowy adres IP bez edycji plików,
+  - [ ] zajęty port, brak sieci i brak danych GTFS dają zrozumiały komunikat po polsku,
+  - [ ] `Ctrl+C` zatrzymuje wszystko, żaden proces nie zostaje,
+  - [ ] `.env.example` zawiera wszystkie obsługiwane zmienne, w tym `GTFS_RT_URL`.
+
+#### T30 – Planuj: świeże położenie i godziny
+- **Zależy od:** T26
+- **Pliki:** `apps/mobile/src/features/planner/**` (bez `JourneyDetailsScreenView.tsx`), `apps/mobile/src/api/{useLocation,location}*`
+- **Zrób:** „Moja lokalizacja” używa aktualnego położenia, a lista połączeń nie wprowadza w błąd, gdy użytkownik zostawi ją otwartą.
+- **Gotowe, gdy:**
+  - [ ] wyszukanie z „Moja lokalizacja” po przemieszczeniu się używa nowego położenia, a słaby GPS nie blokuje wyszukiwania na długo,
+  - [ ] połączenie, które już odjechało, jest wyraźnie oznaczone, a nowe wyszukiwanie „od teraz” wymaga jednego dotknięcia,
+  - [ ] wyniki nie podmieniają się same pod palcem po powrocie sieci lub aplikacji,
+  - [ ] współrzędne nadal nie trafiają do adresu URL, kluczy zapytań ani logów,
+  - [ ] nowa logika ma testy z zegarem podawanym z zewnątrz.
+
+#### T31 – Mapa i Zgłoś: aktualny przystanek i przypomnienie
+- **Zależy od:** T28
+- **Pliki:** `apps/mobile/src/features/{report,incidents,ticket}/**`
+- **Zrób:** Zgłoszenie zawsze dotyczy miejsca, w którym użytkownik jest teraz, a podgląd kontroli zawsze ma przypomnienie o bilecie.
+- **Gotowe, gdy:**
+  - [ ] arkusz „Zgłoś” zostawiony otwarty odświeża podpowiedziany przystanek, a wyboru zrobionego ręcznie nie zmienia,
+  - [ ] dotknięcie kafelka nie wysyła po cichu nieaktualnego przystanku; świeża podpowiedź to nadal 2 dotknięcia,
+  - [ ] lista zgłoszeń i lista przystanku z co najmniej jedną kontrolą pokazują przypomnienie o bilecie raz, w całości (sekcja 3, punkt 1),
+  - [ ] zmiana filtra i logowanie nie pokazują na chwilę „Brak aktywnych zgłoszeń”, gdy zgłoszenia są,
+  - [ ] włączony filtr linii nie jest pokazany dwa razy,
+  - [ ] nowa logika ma testy.
+
 #### T24 – Próba generalna i README
-- **Zależy od:** T15, T16, T19, T20, T21, T23, T25, T26, T27, T28
+- **Zależy od:** T15, T16, T19, T20, T21, T23, T25, T26, T27, T28, T29, T30, T31
 - **Pliki:** `README.md`, poprawki błędów w dowolnym miejscu
 - **Zrób:** README: instalacja od zera, uruchomienie, adres IP i hotspot, konta, scenariusz, typowe problemy, znane ograniczenia. Przejście scenariusza na prawdziwych urządzeniach.
 - **Gotowe, gdy:**
@@ -709,11 +745,14 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
 | T23 | Smoke i obciążenie | T22 | DONE | Gemini / Claude |
-| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28 | TODO | |
+| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28, T29, T30, T31 | TODO | |
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
 | T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | DONE | Gemini / Claude |
 | T27 | Wygląd: panel moderatora | T21 | DONE | Gemini / Claude |
 | T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | TODO | |
+| T29 | Demo jednym poleceniem | T22, T23 | TODO | |
+| T30 | Planuj: świeże położenie i godziny | T26 | TODO | |
+| T31 | Mapa i Zgłoś: aktualny przystanek | T28 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
