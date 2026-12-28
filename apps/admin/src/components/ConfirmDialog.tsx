@@ -1,5 +1,6 @@
 import { ADMIN_TEXTS, CATEGORIES_BY_ID, type AdminIncident } from '@kanaralert/shared';
 import { useEffect, useRef } from 'react';
+import { formatWarsawFull } from '../clock';
 import { CategoryIcon } from './CategoryIcon';
 
 export type ConfirmDialogRequest =
@@ -163,6 +164,10 @@ export function ConfirmDialog({ request, isSubmitting, onCancel, onConfirm }: Co
               <div className="modal-details__row">
                 <dt>{ADMIN_TEXTS.confirm.fieldStop}</dt>
                 <dd>{request.incident.stopName}</dd>
+              </div>
+              <div className="modal-details__row">
+                <dt>{ADMIN_TEXTS.confirm.fieldTime}</dt>
+                <dd className="tabular-nums">{formatWarsawFull(request.incident.createdAt)}</dd>
               </div>
               <div className="modal-details__row">
                 <dt>{ADMIN_TEXTS.confirm.fieldAuthor}</dt>

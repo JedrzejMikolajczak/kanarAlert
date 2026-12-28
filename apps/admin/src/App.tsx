@@ -14,6 +14,7 @@ import { AccessDeniedView } from './components/AccessDeniedView';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { IncidentsTable } from './components/IncidentsTable';
 import { LoginView } from './components/LoginView';
+import { getFreshnessIndicator } from './freshness';
 import {
   applyIncidentRemoved,
   applyUserBlockedState,
@@ -453,6 +454,11 @@ export function App() {
   };
   const viewMode = getIncidentsViewMode(listState);
   const showStaleBanner = shouldShowStaleErrorBanner(listState);
+  const freshness = getFreshnessIndicator({
+    loadError,
+    viewMode,
+    isTabVisible,
+  });
 
   return (
     <div className="admin-shell">
@@ -465,23 +471,17 @@ export function App() {
             </span>
             <h1 className="brand-title">{ADMIN_TEXTS.appSubtitle}</h1>
             {config?.demoMode ? (
-              <span className="demo-badge">
-                {ADMIN_TEXTS.header.demoClockBadge} {formatWarsawClockLabel(clockNowMs)}
+              <span className="demo-clock">
+                <span className="demo-clock__label">{ADMIN_TEXTS.header.demoClockBadge}</span>
+                <span className="demo-clock__value">{formatWarsawClockLabel(clockNowMs)}</span>
               </span>
             ) : null}
           </div>
 
           <div className="admin-header__meta">
-            <span className="refresh-indicator" aria-live="polite">
-              {isRefreshing
-                ? ADMIN_TEXTS.header.refreshingLabel
-                : isTabVisible
-                  ? ADMIN_TEXTS.header.autoRefreshLabel
-                  : ADMIN_TEXTS.header.pausedRefreshLabel}
-            </span>
             <span className="moderator-identity">
-              <span className="moderator-identity__label">{ADMIN_TEXTS.header.loggedInAs}</span>{' '}
-              <strong>{session.user.email}</strong>
+              <span className="sr-only">{ADMIN_TEXTS.header.loggedInAs} </span>
+              <span>{session.user.email}</span>
             </span>
             <button type="button" className="btn btn--secondary btn--sm" onClick={handleLogout}>
               {ADMIN_TEXTS.header.logoutButton}
@@ -509,12 +509,23 @@ export function App() {
             })}
           </div>
 
-          <div className="toolbar__actions">
+          <div className="toolbar__status">
+            <span
+              className={`freshness-indicator freshness-indicator--${freshness.state}`}
+              aria-live="polite"
+            >
+              <span className="freshness-indicator__dot" aria-hidden="true" />
+              <span className="freshness-indicator__text">{freshness.label}</span>
+            </span>
             <button
               type="button"
-              className="btn btn--secondary btn--sm"
-              disabled={isRefreshing}
-              onClick={() => void fetchIncidents(statusFilter, 'manual')}
+              className={`btn btn--secondary btn--sm ${isRefreshing ? 'btn--busy' : ''}`}
+              aria-busy={isRefreshing}
+              onClick={() => {
+                if (!isRefreshing) {
+                  void fetchIncidents(statusFilter, 'manual');
+                }
+              }}
             >
               {ADMIN_TEXTS.header.refreshNowButton}
             </button>

@@ -11,15 +11,17 @@ export function AccessDeniedView({ email, onBackToLogin }: AccessDeniedViewProps
       <section className="auth-card auth-card--denied" role="alert" aria-labelledby="denied-title">
         <div className="auth-card__brand">
           <span className="brand-name">{APP_NAME}</span>
+          <span className="brand-divider" aria-hidden="true">
+            /
+          </span>
           <span className="brand-subtitle">{ADMIN_TEXTS.appSubtitle}</span>
         </div>
 
-        <div className="denied-badge" aria-hidden="true">
-          ⊘
-        </div>
-
-        <h1 id="denied-title" className="auth-card__title">
-          {ADMIN_TEXTS.accessDenied.title}
+        <h1 id="denied-title" className="auth-card__title auth-card__title--denied">
+          <span className="denied-symbol" aria-hidden="true">
+            ⊘
+          </span>
+          <span>{ADMIN_TEXTS.accessDenied.title}</span>
         </h1>
         <p className="auth-card__subtitle">{ADMIN_TEXTS.accessDenied.description}</p>
 

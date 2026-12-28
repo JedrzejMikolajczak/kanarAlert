@@ -51,6 +51,9 @@ export function LoginView({
       <section className="auth-card" aria-labelledby="admin-login-heading">
         <div className="auth-card__brand">
           <span className="brand-name">{APP_NAME}</span>
+          <span className="brand-divider" aria-hidden="true">
+            /
+          </span>
           <span className="brand-subtitle">{ADMIN_TEXTS.appSubtitle}</span>
         </div>
 

@@ -712,7 +712,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28 | TODO | |
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
 | T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | TODO | |
-| T27 | Wygląd: panel moderatora | T21 | TODO | |
+| T27 | Wygląd: panel moderatora | T21 | DONE | Gemini / Claude |
 | T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
@@ -901,3 +901,9 @@ Następny agent musi wiedzieć: pasek po zgłoszeniu znika po 10 s razem z przyp
 
 ### 2026-12-28 · T20 · człowiek
 Człowiek potwierdził na telefonie słowami „wszystko dziala”, po otrzymaniu listy 8 kroków obejmującej T19 i T20 (przypomnienie po „Rozpocznij podróż”, w pasku po zgłoszeniu kontroli i w karcie kontroli; zgłaszanie, „Cofnij”, wybór przystanku i linii, limit). Test na wersji 73f1d8a, więc potwierdza także T19, którego wcześniejsze potwierdzenie mogło dotyczyć starszej wersji. Dużej czcionki i tekstu zgody przy rejestracji ta lista nie obejmowała.
+
+### 2026-12-28 · T27 · Gemini, review: Claude
+Zrobione: Panel moderatora w kierunku wizualnym z sekcji 6 (logowanie, tabela, filtry, okna potwierdzenia, stany), układ blokowy tabeli do 959 px, wskaźnik świeżości danych (`freshness.ts`) z testami, data dodania w oknie usuwania; API bez zmian.
+Sprawdzone: `npm ci && npm run check` → 0 (350 testów), build panelu → 0; własny przebieg Playwright na tymczasowym API (`DEMO_MODE=1`) i Vite: szerokości 390–1280 px (13 punktów) bez przewijania w poziomie i bez treści wystającej z komórek; Tab z widocznym fokusem 2 px, okna: fokus na „Anuluj”, Escape wraca na „Usuń”; brak tekstów poniżej 4,5:1; stany ładowania i braku sieci; krok 10: usunięte zgłoszenie znika z publicznego API, zablokowane konto dostaje 403; zrzuty przed i po obejrzane.
+Odstępstwa od planu: zmienione i dodane teksty `ADMIN_TEXTS` w `packages/shared/src/texts.ts` (poza `apps/admin/**`).
+Następny agent musi wiedzieć: przy 960–1023 px linia „Wygasa” i przyciski w wierszu zawijają się (celowo, nic nie jest ucięte); zniknięcie pinezki na telefonie (krok 10) sprawdzono tylko przez publiczne API, pełne przejście na urządzeniach należy do T24.
