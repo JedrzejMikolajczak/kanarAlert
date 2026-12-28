@@ -9,6 +9,7 @@ import { ErrorState, LoadingState } from '../../components';
 import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
 import { useAuth } from '../auth';
 import { setReportFabSuppressed } from '../report/reportFabSuppression';
+import { shouldShowTicketReminderForIncident, TicketReminderBanner } from '../ticket';
 import { IncidentDetailCard } from './IncidentDetailCard';
 import { IncidentFilterBar, type IncidentsViewMode } from './IncidentFilterBar';
 import {
@@ -215,6 +216,11 @@ export function MapScreenView() {
           onClose={handleCloseDetail}
           sameStopIncidents={sameStopIncidents}
           onSelectIncident={handleSelectIncident}
+          ticketReminderSlot={
+            shouldShowTicketReminderForIncident(selectedIncident) ? (
+              <TicketReminderBanner variant="light" />
+            ) : undefined
+          }
         />
       )}
 

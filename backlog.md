@@ -664,7 +664,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T17 | Konto (ekran) | T14 | DONE | Gemini / Claude |
 | T18 | Mapa i głosowanie | T14, T17 | DONE | człowiek |
 | T19 | Zgłaszanie | T17, T18 | DONE | człowiek |
-| T20 | Przypomnienie o bilecie | T15, T18, T19 | TODO | |
+| T20 | Przypomnienie o bilecie | T15, T18, T19 | BLOCKED | Gemini / Claude |
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
 | T23 | Smoke i obciążenie | T22 | DONE | Gemini / Claude |
@@ -848,3 +848,9 @@ Następny agent musi wiedzieć: T20 przekazuje `ticketReminderSlot` do `ReportOv
 
 ### 2026-12-28 · T19 · człowiek
 Człowiek potwierdził działanie zgłaszania na telefonie słowami „zglaszanie dziala” po otrzymaniu listy 6 kroków: gość i logowanie z jednym wysłaniem, podwójne dotknięcie kafelka, „Cofnij” po zmianie zakładki, ręczny wybór przystanku i linii, ukrywanie „Zgłoś” przy otwartej karcie na Mapie, limit z godziną. Wyników poszczególnych kroków osobno nie podał.
+
+### 2026-12-28 · T20 · Gemini, review: Claude
+Zrobione: komponent `TicketReminderBanner` (`apps/mobile/src/features/ticket/**`) ze wspólną stałą `TICKET_REMINDER`, bez przycisków i linków, wpięty po „Rozpocznij podróż”, w pasku po zgłoszeniu kontroli i w karcie szczegółów kontroli; poprawiony tekst zgody przy rejestracji („z polityką prywatności”).
+Sprawdzone: `npm ci && npm run check` → 0 (346 testów); tymczasowy test renderujący `JourneyStartSection`, `ReportUndoBar` i `IncidentDetailCard` (atrapy React Native, wszystkie 6 kategorii, przed i po starcie) → tekst dokładnie raz tylko we właściwych stanach; `npx expo export` → paczki iOS i Android; przegląd `texts.ts`, `categories.ts` i wyszukiwanie zakazanych sformułowań → brak naruszeń sekcji 3; przypomnienie nie ma elementów dotykowych. NIE sprawdzone na telefonie ani symulatorze. Człowiek ma sprawdzić w Expo Go, także z dużą czcionką: (1) Planuj → połączenie → „Rozpocznij podróż”: widać całe przypomnienie (trzeba ewentualnie przewinąć); (2) „Zgłoś” → „Kontrola biletów”: 2 dotknięcia, całe przypomnienie w ciemnym pasku, „Cofnij” działa; inna kategoria bez przypomnienia; (3) Mapa → pinezka kontroli: przypomnienie w karcie, „Potwierdzam” i „Już nieaktualne” nadal widoczne na ekranie; inna kategoria bez przypomnienia; (4) rejestracja: tekst zgody brzmi poprawnie.
+Odstępstwa od planu: poza zakresem zmienione `packages/shared/src/texts.ts` i `RegisterScreenView.tsx` (błąd gramatyczny wskazany w dzienniku T17).
+Następny agent musi wiedzieć: pasek po zgłoszeniu znika po 10 s razem z przypomnieniem; lista zgłoszeń i lista przystanku na Mapie pokazują kontrole bez przypomnienia (zadanie wymagało go tylko w karcie szczegółów) — przed pilotażem człowiek może uznać, że zasada 3.1 („przy każdym podglądzie”) obejmuje też te listy.

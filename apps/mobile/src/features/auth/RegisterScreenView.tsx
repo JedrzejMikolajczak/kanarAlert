@@ -316,11 +316,7 @@ export function RegisterScreenView() {
                   />
                 ) : null}
               </View>
-              <Text style={styles.consentText}>
-                {MOBILE_TEXTS.auth.acceptTermsPrefix}{' '}
-                {MOBILE_TEXTS.auth.termsLinkTitle.toLowerCase()} {MOBILE_TEXTS.auth.acceptTermsAnd}{' '}
-                {MOBILE_TEXTS.auth.privacyLinkTitle.toLowerCase()}.
-              </Text>
+              <Text style={styles.consentText}>{MOBILE_TEXTS.auth.acceptTermsConsentText}</Text>
             </Pressable>
 
             <View style={styles.legalLinksRow}>

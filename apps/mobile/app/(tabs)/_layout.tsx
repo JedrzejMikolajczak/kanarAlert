@@ -4,6 +4,7 @@ import { Tabs } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ReportOverlay } from '../../src/features/report';
+import { TicketReminderBanner } from '../../src/features/ticket';
 import { colors, MIN_TOUCH_TARGET, typography } from '../../src/theme';
 
 export default function TabsLayout() {
@@ -95,8 +96,10 @@ export default function TabsLayout() {
           }}
         />
       </Tabs>
-      {/* T20: przekaż ticketReminderSlot do ReportOverlay, aby wyświetlić przypomnienie po zgłoszeniu kontroli */}
-      <ReportOverlay tabBarHeight={tabBarHeight} />
+      <ReportOverlay
+        tabBarHeight={tabBarHeight}
+        ticketReminderSlot={<TicketReminderBanner variant="dark" />}
+      />
     </View>
   );
 }

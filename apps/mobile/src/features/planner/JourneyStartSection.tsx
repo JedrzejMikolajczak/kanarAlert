@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type Journey } from '@kanaralert/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { shouldShowTicketReminderForJourney, TicketReminderBanner } from '../ticket';
 
 type JourneyStartSectionProps = {
   journey: Journey;
@@ -10,10 +11,9 @@ type JourneyStartSectionProps = {
 };
 
 /**
- * Pojedynczy punkt rozszerzenia dla T20 (Przypomnienie o bilecie).
- * Przed T20 przycisk „Rozpocznij podróż” wyświetla neutralny baner potwierdzający rozpoczęcie podróży
- * (bez nawigacji krok po kroku i bez linków do zakupu biletów).
- * W T20 należy podpiąć komponent przypomnienia o bilecie w miejscu oznaczonym poniżej.
+ * Sekcja rozpoczęcia podróży z przypomnieniem o bilecie (T20).
+ * Po kliknięciu „Rozpocznij podróż” wyświetla neutralny baner potwierdzający oraz
+ * przypomnienie o ważnym bilecie (bez nawigacji krok po kroku i bez linków do zakupu biletów).
  */
 export function JourneyStartSection({ started, onStart }: JourneyStartSectionProps) {
   return (
@@ -48,7 +48,9 @@ export function JourneyStartSection({ started, onStart }: JourneyStartSectionPro
           </Text>
         </Pressable>
       )}
-      {/* T20: Podłącz tutaj komponent przypomnienia o bilecie wyświetlany po kliknięciu „Rozpocznij podróż”. */}
+      {shouldShowTicketReminderForJourney(started) ? (
+        <TicketReminderBanner variant="light" />
+      ) : null}
     </View>
   );
 }

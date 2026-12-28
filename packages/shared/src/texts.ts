@@ -140,8 +140,7 @@ export const MOBILE_TEXTS = {
     switchToLoginAction: 'Zaloguj się',
     submittingLogin: 'Logowanie…',
     submittingRegister: 'Zakładanie konta…',
-    acceptTermsPrefix: 'Akceptuję',
-    acceptTermsAnd: 'oraz zapoznałem(-am) się z',
+    acceptTermsConsentText: 'Akceptuję regulamin oraz zapoznałem(-am) się z polityką prywatności.',
     acceptTermsCheckboxLabel: 'Akceptuję regulamin oraz politykę prywatności',
     termsUnavailableLoading:
       'Trwa pobieranie aktualnej wersji regulaminu z serwera. Rejestracja będzie dostępna za chwilę.',
