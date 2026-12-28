@@ -9,7 +9,11 @@ import { ErrorState, LoadingState } from '../../components';
 import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { useAuth } from '../auth';
 import { setReportFabSuppressed } from '../report/reportFabSuppression';
-import { shouldShowTicketReminderForIncident, TicketReminderBanner } from '../ticket';
+import {
+  shouldShowTicketReminderForIncident,
+  shouldShowTicketReminderForIncidents,
+  TicketReminderBanner,
+} from '../ticket';
 import { IncidentDetailCard } from './IncidentDetailCard';
 import { IncidentFilterBar, type IncidentsViewMode } from './IncidentFilterBar';
 import {
@@ -189,7 +193,7 @@ export function MapScreenView() {
             filtersActive={filtersActive}
             onClearFilters={handleClearFilters}
           />
-        ) : viewState.isLoading ? (
+        ) : viewState.isLoading && viewState.incidents.length === 0 ? (
           <LoadingState />
         ) : (
           <IncidentsListView
@@ -202,6 +206,12 @@ export function MapScreenView() {
             onClearFilters={handleClearFilters}
             isRefreshing={isRefetching}
             onRefresh={() => void refetchList()}
+            showEmptyState={viewState.showEmptyState}
+            ticketReminderSlot={
+              shouldShowTicketReminderForIncidents(viewState.incidents) ? (
+                <TicketReminderBanner variant="light" />
+              ) : undefined
+            }
           />
         )}
       </View>
@@ -212,6 +222,13 @@ export function MapScreenView() {
           incidents={stopGroupIncidents}
           linesMap={linesMap}
           clockTickMs={clockTickMs}
+          isLoading={viewState.isLoading}
+          hasError={viewState.showErrorState}
+          ticketReminderSlot={
+            shouldShowTicketReminderForIncidents(stopGroupIncidents) ? (
+              <TicketReminderBanner variant="light" />
+            ) : undefined
+          }
           onSelectIncident={handleSelectIncident}
           onClose={handleCloseStopGroup}
         />

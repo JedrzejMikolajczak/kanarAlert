@@ -97,46 +97,57 @@ export function IncidentFilterBar({
         </View>
 
         <View style={styles.filtersGroup}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              filters.line
-                ? `${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`
-                : MOBILE_TEXTS.map.filterAllLines
-            }
-            accessibilityState={{ selected: filters.line !== null }}
-            onPress={onOpenLinePicker}
-            style={({ pressed }) => [
-              styles.filterButton,
-              filters.line !== null && styles.filterButtonActive,
-              pressed && styles.pressed,
-            ]}
-          >
-            {filters.line !== null ? (
+          {filters.line !== null ? (
+            <View style={styles.activeLineGroup}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}. ${MOBILE_TEXTS.map.filterLinePickerTitle}`}
+                accessibilityState={{ selected: true }}
+                onPress={onOpenLinePicker}
+                style={({ pressed }) => [styles.activeLineValueButton, pressed && styles.pressed]}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.15}
+                  numberOfLines={1}
+                  style={[styles.filterButtonText, styles.filterButtonTextActive]}
+                >
+                  {filters.line}
+                </Text>
+              </Pressable>
+              <View style={styles.activeLineDivider} accessibilityElementsHidden />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${MOBILE_TEXTS.map.filterClearLinePrefix} ${filters.line}`}
+                onPress={onClearLine}
+                style={({ pressed }) => [styles.activeLineClearButton, pressed && styles.pressed]}
+              >
+                <Ionicons
+                  name="close"
+                  size={16}
+                  color={colors.textOnPrimary}
+                  accessibilityElementsHidden
+                />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={MOBILE_TEXTS.map.filterAllLines}
+              accessibilityState={{ selected: false }}
+              onPress={onOpenLinePicker}
+              style={({ pressed }) => [styles.filterButton, pressed && styles.pressed]}
+            >
+              <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={styles.filterButtonText}>
+                {MOBILE_TEXTS.map.filterLinePrefix}
+              </Text>
               <Ionicons
-                name="bus-outline"
-                size={14}
-                color={colors.textOnPrimary}
+                name="chevron-down"
+                size={13}
+                color={colors.textSecondary}
                 accessibilityElementsHidden
               />
-            ) : null}
-            <Text
-              maxFontSizeMultiplier={1.15}
-              numberOfLines={1}
-              style={[
-                styles.filterButtonText,
-                filters.line !== null && styles.filterButtonTextActive,
-              ]}
-            >
-              {filters.line ?? MOBILE_TEXTS.map.filterLinePrefix}
-            </Text>
-            <Ionicons
-              name="chevron-down"
-              size={13}
-              color={filters.line !== null ? colors.textOnPrimary : colors.textSecondary}
-              accessibilityElementsHidden
-            />
-          </Pressable>
+            </Pressable>
+          )}
 
           <Pressable
             accessibilityRole="button"
@@ -248,7 +259,7 @@ export function IncidentFilterBar({
             ) : null}
           </ScrollView>
         </View>
-      ) : filtersActive ? (
+      ) : selectedCategoryCount > 0 ? (
         <View style={styles.activeStripRow}>
           <ScrollView
             horizontal
@@ -256,25 +267,6 @@ export function IncidentFilterBar({
             style={styles.activeChipsScroll}
             contentContainerStyle={styles.activeStrip}
           >
-            {filters.line ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`}
-                onPress={onClearLine}
-                style={({ pressed }) => [styles.activeChip, pressed && styles.pressed]}
-              >
-                <Text maxFontSizeMultiplier={1.25} style={styles.activeChipText}>
-                  {`${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`}
-                </Text>
-                <Ionicons
-                  name="close"
-                  size={15}
-                  color={colors.textSecondary}
-                  accessibilityElementsHidden
-                />
-              </Pressable>
-            ) : null}
-
             {filters.categories.map((categoryId) => {
               const category = CATEGORIES_BY_ID[categoryId];
               const iconName = getCategoryIconName(categoryId);
@@ -334,7 +326,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: SCREEN_PADDING,
     paddingVertical: spacing.sm,
-    gap: spacing.xs + 2,
+    gap: spacing.xs,
   },
   segmented: {
     flexDirection: 'row',
@@ -348,7 +340,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minWidth: MIN_TOUCH_TARGET,
     minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.xs + 2,
     borderRadius: radii.sm + 1,
   },
   segmentButtonActive: {
@@ -379,7 +371,7 @@ const styles = StyleSheet.create({
     gap: 3,
     minWidth: MIN_TOUCH_TARGET,
     minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.xs + 2,
     borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -388,6 +380,34 @@ const styles = StyleSheet.create({
   filterButtonActive: {
     borderColor: colors.primary,
     backgroundColor: colors.primary,
+  },
+  activeLineGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
+    overflow: 'hidden',
+  },
+  activeLineValueButton: {
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.xs + 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeLineDivider: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: 'stretch',
+    marginVertical: spacing.sm,
+    backgroundColor: colors.borderStrong,
+  },
+  activeLineClearButton: {
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   filterButtonText: {
     ...typography.caption,

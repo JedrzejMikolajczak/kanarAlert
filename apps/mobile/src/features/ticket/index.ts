@@ -3,6 +3,7 @@ export {
   getTicketReminderText,
   shouldShowTicketReminderForCategory,
   shouldShowTicketReminderForIncident,
+  shouldShowTicketReminderForIncidents,
   shouldShowTicketReminderForJourney,
   TICKET_REMINDER_TEXT,
   type TicketReminderPlacement,

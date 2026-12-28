@@ -40,6 +40,7 @@ export type SuggestionsController = {
     options?: { force?: boolean; allowFetch?: boolean },
   ) => Promise<void>;
   getFreshSuggestion: (location: ReportLocationInput) => ReportSuggestionsResponse | null;
+  getFreshSuggestionSnapshot: (location: ReportLocationInput) => SuggestionsSnapshot | null;
   dispose: () => void;
 };
 
@@ -347,6 +348,37 @@ export function createSuggestionsController(
         return null;
       }
       return state.suggestion;
+    },
+
+    getFreshSuggestionSnapshot: (location) => {
+      if (state.suggestion === null || state.fetchedAtMs === null) {
+        return null;
+      }
+      const now = deps.nowMs();
+      if (location.status === 'loading') {
+        return isSuggestionFresh(state.fetchedAtMs, state.fetchedCoords, null, now, {
+          fetchedSource: state.fetchedSource,
+          fetchedGpsReadingAtMs: state.fetchedGpsReadingAtMs,
+          isRefreshingLocation: true,
+        })
+          ? state
+          : null;
+      }
+      if (location.coords === null) {
+        return null;
+      }
+      if (!isGpsReadingFresh(location.source, location.gpsReadingAtMs, now)) {
+        return null;
+      }
+      if (
+        !isSuggestionFresh(state.fetchedAtMs, state.fetchedCoords, location.coords, now, {
+          fetchedSource: state.fetchedSource,
+          fetchedGpsReadingAtMs: state.fetchedGpsReadingAtMs,
+        })
+      ) {
+        return null;
+      }
+      return state;
     },
 
     dispose: () => {

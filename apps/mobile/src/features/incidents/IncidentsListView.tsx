@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import {
   CATEGORIES_BY_ID,
@@ -28,6 +29,8 @@ type IncidentsListViewProps = {
   onClearFilters: () => void;
   isRefreshing: boolean;
   onRefresh: () => void;
+  showEmptyState?: boolean;
+  ticketReminderSlot?: ReactNode;
 };
 
 export function IncidentsListView({
@@ -40,8 +43,11 @@ export function IncidentsListView({
   onClearFilters,
   isRefreshing,
   onRefresh,
+  showEmptyState,
+  ticketReminderSlot,
 }: IncidentsListViewProps) {
-  if (incidents.length === 0) {
+  const shouldShowEmpty = showEmptyState ?? incidents.length === 0;
+  if (shouldShowEmpty) {
     return (
       <View style={styles.emptyContainer}>
         <EmptyState
@@ -67,6 +73,11 @@ export function IncidentsListView({
       refreshing={isRefreshing}
       onRefresh={onRefresh}
       contentContainerStyle={styles.listContent}
+      ListHeaderComponent={
+        ticketReminderSlot ? (
+          <View style={styles.reminderHeader}>{ticketReminderSlot}</View>
+        ) : undefined
+      }
       ItemSeparatorComponent={() => <View style={styles.separator} />}
       renderItem={({ item }) => {
         const category = CATEGORIES_BY_ID[item.category];
@@ -96,9 +107,7 @@ export function IncidentsListView({
                   color={category.color}
                   accessibilityElementsHidden
                 />
-                <Text style={styles.categoryText} numberOfLines={1}>
-                  {category.label}
-                </Text>
+                <Text style={styles.categoryText}>{category.label}</Text>
               </View>
               <Text style={styles.expirationText}>{expiration}</Text>
             </View>
@@ -110,6 +119,7 @@ export function IncidentsListView({
                   color={lineInfo?.color}
                   mode={lineInfo?.mode}
                   size="sm"
+                  style={styles.lineBadgeCentered}
                 />
               ) : null}
               <Text style={styles.stopText} numberOfLines={2}>
@@ -153,6 +163,11 @@ const styles = StyleSheet.create({
   listContent: {
     paddingBottom: REPORT_FAB_CLEARANCE,
   },
+  reminderHeader: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
+  },
   separator: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.borderSubtle,
@@ -177,15 +192,17 @@ const styles = StyleSheet.create({
   },
   rowTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    rowGap: spacing.xs,
+    columnGap: spacing.sm,
   },
   categoryWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs + 2,
-    flex: 1,
+    flexShrink: 1,
     minWidth: 0,
   },
   categoryText: {
@@ -203,6 +220,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  lineBadgeCentered: {
+    alignSelf: 'center',
   },
   stopText: {
     ...typography.bodyBold,

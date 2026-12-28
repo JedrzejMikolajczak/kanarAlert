@@ -45,6 +45,9 @@ export type ReportSheetModalProps = {
   linesMap: ReadonlyMap<string, LineSummary>;
   locationStatus: LocationStatus;
   isLoadingSuggestion: boolean;
+  isRefreshingDraft?: boolean;
+  isDraftStale?: boolean;
+  draftRefreshError?: unknown;
   suggestionError: unknown;
   isSubmitting: boolean;
   submittingCategory: CategoryId | null;
@@ -61,7 +64,14 @@ export type ReportSheetModalProps = {
   onSelectCategory: (category: CategoryId) => void;
 };
 
-function getMissingStopHint(locationStatus: LocationStatus, suggestionError: unknown): string {
+function getMissingStopHint(
+  locationStatus: LocationStatus,
+  suggestionError: unknown,
+  suggestionNotice: string | null,
+): string {
+  if (suggestionNotice) {
+    return suggestionNotice;
+  }
   if (
     locationStatus === 'denied' ||
     locationStatus === 'unavailable' ||
@@ -75,6 +85,20 @@ function getMissingStopHint(locationStatus: LocationStatus, suggestionError: unk
   return MOBILE_TEXTS.report.noNearbyStopHint;
 }
 
+function getStaleStopHint(locationStatus: LocationStatus, draftRefreshError: unknown): string {
+  if (
+    locationStatus === 'denied' ||
+    locationStatus === 'unavailable' ||
+    locationStatus === 'error'
+  ) {
+    return MOBILE_TEXTS.report.staleStopNoLocationHint;
+  }
+  if (draftRefreshError != null) {
+    return MOBILE_TEXTS.report.staleStopRefreshErrorHint;
+  }
+  return MOBILE_TEXTS.report.staleStopHint;
+}
+
 export function ReportSheetModal({
   visible,
   draft,
@@ -82,6 +106,9 @@ export function ReportSheetModal({
   linesMap,
   locationStatus,
   isLoadingSuggestion,
+  isRefreshingDraft = false,
+  isDraftStale = false,
+  draftRefreshError = null,
   suggestionError,
   isSubmitting,
   submittingCategory,
@@ -135,7 +162,9 @@ export function ReportSheetModal({
   const selectedLineInfo = draft.selectedLine ? linesMap.get(draft.selectedLine) : undefined;
   const showStopSearchMode =
     !isLinePickerOpen && (draft.isStopPickerOpen || draft.selectedStop === null);
-  const tilesDisabled = draft.selectedStop === null || isSubmitting;
+  const tilesDisabled = draft.selectedStop === null || isSubmitting || isRefreshingDraft;
+  const staleStatusHint =
+    isDraftStale && !isRefreshingDraft ? getStaleStopHint(locationStatus, draftRefreshError) : null;
 
   const headerTitle = isLinePickerOpen
     ? MOBILE_TEXTS.report.linePickerTitle
@@ -297,7 +326,7 @@ export function ReportSheetModal({
                   </View>
                 ) : (
                   <Text style={styles.missingStopHint}>
-                    {getMissingStopHint(locationStatus, suggestionError)}
+                    {getMissingStopHint(locationStatus, suggestionError, draft.suggestionNotice)}
                   </Text>
                 )
               ) : null}
@@ -351,6 +380,36 @@ export function ReportSheetModal({
                   <View style={styles.contextMain}>
                     <Text style={styles.contextLabel}>{MOBILE_TEXTS.report.stopLabel}</Text>
                     <Text style={styles.stopName}>{draft.selectedStop!.name}</Text>
+                    {isRefreshingDraft ? (
+                      <View
+                        style={styles.stopStatusRow}
+                        accessible
+                        accessibilityLiveRegion="polite"
+                      >
+                        <ActivityIndicator size="small" color={colors.textSecondary} />
+                        <Text style={styles.stopStatusText}>
+                          {MOBILE_TEXTS.report.refreshingStopHint}
+                        </Text>
+                      </View>
+                    ) : staleStatusHint ? (
+                      <Text
+                        style={styles.stopStaleText}
+                        accessibilityRole="alert"
+                        accessibilityLiveRegion="polite"
+                      >
+                        {staleStatusHint}
+                      </Text>
+                    ) : draft.suggestionNotice ? (
+                      <Text
+                        style={
+                          draft.pendingStopConflict ? styles.stopStaleText : styles.stopStatusText
+                        }
+                        accessibilityRole={draft.pendingStopConflict ? 'alert' : undefined}
+                        accessibilityLiveRegion="polite"
+                      >
+                        {draft.suggestionNotice}
+                      </Text>
+                    ) : null}
                   </View>
                   <Pressable
                     accessibilityRole="button"
@@ -559,6 +618,23 @@ const styles = StyleSheet.create({
   stopName: {
     ...typography.subheading,
     color: colors.textPrimary,
+  },
+  stopStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: 2,
+  },
+  stopStatusText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    flexShrink: 1,
+  },
+  stopStaleText: {
+    ...typography.caption,
+    color: colors.warning,
+    fontWeight: '600',
+    marginTop: 2,
   },
   lineValueRow: {
     flexDirection: 'row',

@@ -6,18 +6,17 @@ import type { CategoryId, LatLon, StopGroup } from '@kanaralert/shared';
 import { appClock, useApi, useAppConfig, useLocation } from '../../api';
 import { useAuth } from '../auth';
 import { useLinesMap } from '../departures/useLinesMap';
-import { SUGGESTION_REFRESH_INTERVAL_MS } from './constants';
-import { applyCreatedIncidentToCache, applyDeletedIncidentToCache } from './reportCache';
 import {
-  applyLateSuggestionToDraft,
-  createDraftFromSuggestion,
-  markStopSearchInteracted,
-  selectLineManually,
-  selectStopManually,
-  setStopPickerOpen,
-  type ReportDraftState,
-} from './reportDraft';
+  OPEN_SHEET_FRESHNESS_CHECK_INTERVAL_MS,
+  SUGGESTION_REFRESH_INTERVAL_MS,
+} from './constants';
+import { applyCreatedIncidentToCache, applyDeletedIncidentToCache } from './reportCache';
 import { decideGpsRefresh, type GpsRefreshTrigger } from './reportLocationRefresh';
+import {
+  createReportSheetController,
+  type ReportSheetController,
+  type ReportSheetSnapshot,
+} from './reportSheetFreshness';
 import { createReportSubmitController, type ReportSubmitSnapshot } from './reportSubmitController';
 import {
   createSuggestionsController,
@@ -42,9 +41,6 @@ export function useReportFlow(isReportTabVisible: boolean) {
   const [isAppActive, setIsAppActive] = useState<boolean>(() =>
     isAppStateActive(AppState.currentState),
   );
-  const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const [isLinePickerOpen, setIsLinePickerOpen] = useState(false);
-  const [draft, setDraft] = useState<ReportDraftState>(() => createDraftFromSuggestion(null, null));
 
   // Śledzimy czas ostatniego świeżego odczytu GPS (osobno od statycznego demoLocation)
   const lastGpsReadingAtMsRef = useRef<number | null>(null);
@@ -83,6 +79,43 @@ export function useReportFlow(isReportTabVisible: boolean) {
   const refreshLocationRef = useRef(location.refresh);
   refreshLocationRef.current = location.refresh;
 
+  const locationCommitWaitersRef = useRef<Array<() => void>>([]);
+  useEffect(() => {
+    if (currentLocationInput.status !== 'loading' && locationCommitWaitersRef.current.length > 0) {
+      const waiters = locationCommitWaitersRef.current.splice(0);
+      for (const resolve of waiters) {
+        resolve();
+      }
+    }
+  }, [currentLocationInput]);
+
+  useEffect(() => {
+    return () => {
+      const waiters = locationCommitWaitersRef.current.splice(0);
+      for (const resolve of waiters) {
+        resolve();
+      }
+    };
+  }, []);
+
+  const refreshLocationAndWaitForCommit = useCallback(async () => {
+    await refreshLocationRef.current();
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        const idx = locationCommitWaitersRef.current.indexOf(done);
+        if (idx !== -1) {
+          locationCommitWaitersRef.current.splice(idx, 1);
+        }
+        resolve();
+      }, 150);
+      locationCommitWaitersRef.current.push(done);
+    });
+  }, []);
+
   const requireAuthRef = useRef(requireAuth);
   requireAuthRef.current = requireAuth;
 
@@ -95,22 +128,7 @@ export function useReportFlow(isReportTabVisible: boolean) {
   const hasDemoLocationRef = useRef(hasDemoLocation);
   hasDemoLocationRef.current = hasDemoLocation;
 
-  const triggerGpsRefresh = useCallback((trigger: GpsRefreshTrigger): boolean => {
-    const current = latestLocationInputRef.current;
-    const decision = decideGpsRefresh({
-      source: current.source,
-      status: current.status,
-      trigger,
-      hasDemoLocation: hasDemoLocationRef.current,
-    });
-    if (decision === 'none') {
-      return false;
-    }
-    if (decision === 'refresh') {
-      void refreshLocationRef.current();
-      return true;
-    }
-    // decision === 'check_permission_then_refresh': dla denied sprawdzamy bez promptu, czy użytkownik przyznał zgodę w ustawieniach
+  const checkPermissionAndRefresh = useCallback(() => {
     void Location.getForegroundPermissionsAsync()
       .then((perm) => {
         if (perm.status === Location.PermissionStatus.GRANTED) {
@@ -120,8 +138,29 @@ export function useReportFlow(isReportTabVisible: boolean) {
       .catch(() => {
         // Ignorujemy błąd odczytu uprawnień; użytkownik nadal może wybrać przystanek ręcznie
       });
-    return true;
   }, []);
+
+  const triggerGpsRefresh = useCallback(
+    (trigger: GpsRefreshTrigger): boolean => {
+      const current = latestLocationInputRef.current;
+      const decision = decideGpsRefresh({
+        source: current.source,
+        status: current.status,
+        trigger,
+        hasDemoLocation: hasDemoLocationRef.current,
+      });
+      if (decision === 'none') {
+        return false;
+      }
+      if (decision === 'refresh') {
+        void refreshLocationRef.current();
+        return true;
+      }
+      checkPermissionAndRefresh();
+      return true;
+    },
+    [checkPermissionAndRefresh],
+  );
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
@@ -145,13 +184,7 @@ export function useReportFlow(isReportTabVisible: boolean) {
     suggestionsController.getState(),
   );
 
-  useEffect(() => {
-    const unsubscribe = suggestionsController.subscribe(setSuggestionsState);
-    return () => {
-      unsubscribe();
-      suggestionsController.dispose();
-    };
-  }, [suggestionsController]);
+  const sheetControllerRef = useRef<ReportSheetController | null>(null);
 
   const submitController = useMemo(
     () =>
@@ -169,8 +202,7 @@ export function useReportFlow(isReportTabVisible: boolean) {
           applyDeletedIncidentToCache(queryClient, incidentId);
         },
         onCloseSheet: () => {
-          setIsLinePickerOpen(false);
-          setIsSheetOpen(false);
+          sheetControllerRef.current?.closeSheet({ force: true });
         },
         onAnnounce: (message) => {
           AccessibilityInfo.announceForAccessibility(message);
@@ -179,9 +211,55 @@ export function useReportFlow(isReportTabVisible: boolean) {
     [queryClient],
   );
 
+  const sheetController = useMemo(
+    () =>
+      createReportSheetController({
+        suggestionsController,
+        submitController,
+        nowMs: () => appClock.nowMs(),
+        getLocation: () => latestLocationInputRef.current,
+        hasDemoLocation: () => hasDemoLocationRef.current,
+        refreshLocation: refreshLocationAndWaitForCommit,
+        checkPermissionAndRefresh,
+        onAnnounce: (message) => {
+          AccessibilityInfo.announceForAccessibility(message);
+        },
+      }),
+    [
+      suggestionsController,
+      submitController,
+      checkPermissionAndRefresh,
+      refreshLocationAndWaitForCommit,
+    ],
+  );
+  sheetControllerRef.current = sheetController;
+
+  const [sheetState, setSheetState] = useState<ReportSheetSnapshot>(() =>
+    sheetController.getState(),
+  );
+
   const [submitState, setSubmitState] = useState<ReportSubmitSnapshot>(() =>
     submitController.getState(),
   );
+
+  useEffect(() => {
+    const unsubscribe = suggestionsController.subscribe((next) => {
+      setSuggestionsState(next);
+      sheetController.handleSuggestionSnapshot(next);
+    });
+    return () => {
+      unsubscribe();
+      suggestionsController.dispose();
+    };
+  }, [suggestionsController, sheetController]);
+
+  useEffect(() => {
+    const unsubscribe = sheetController.subscribe(setSheetState);
+    return () => {
+      unsubscribe();
+      sheetController.dispose();
+    };
+  }, [sheetController]);
 
   useEffect(() => {
     const unsubscribe = submitController.subscribe(setSubmitState);
@@ -190,6 +268,15 @@ export function useReportFlow(isReportTabVisible: boolean) {
       submitController.dispose();
     };
   }, [submitController]);
+
+  const {
+    isSheetOpen,
+    isLinePickerOpen,
+    draft,
+    isRefreshingDraft,
+    isDraftStale,
+    draftRefreshError,
+  } = sheetState;
 
   const backgroundRefreshEnabled = shouldRefreshSuggestionsInBackground({
     isReportTabVisible,
@@ -206,6 +293,14 @@ export function useReportFlow(isReportTabVisible: boolean) {
     prevAppActiveRef.current = isAppActive;
     prevReportTabVisibleRef.current = isReportTabVisible;
 
+    if (resumedFromBackground && isSheetOpen) {
+      void sheetController.checkOpenSheetFreshness({
+        gpsTrigger: 'resume_from_background',
+        allowFetch: true,
+      });
+      return;
+    }
+
     if (!backgroundRefreshEnabled) {
       return;
     }
@@ -214,7 +309,14 @@ export function useReportFlow(isReportTabVisible: boolean) {
     } else if (focusedTab) {
       triggerGpsRefresh('tab_focus');
     }
-  }, [isAppActive, isReportTabVisible, backgroundRefreshEnabled, triggerGpsRefresh]);
+  }, [
+    isAppActive,
+    isReportTabVisible,
+    isSheetOpen,
+    backgroundRefreshEnabled,
+    triggerGpsRefresh,
+    sheetController,
+  ]);
 
   const allowSuggestionFetch =
     backgroundRefreshEnabled ||
@@ -228,9 +330,22 @@ export function useReportFlow(isReportTabVisible: boolean) {
     void suggestionsController.syncLocation(currentLocationInput, {
       allowFetch: allowSuggestionFetch,
     });
-  }, [currentLocationInput, allowSuggestionFetch, suggestionsController]);
+    if (isSheetOpen && isAppActive) {
+      void sheetController.checkOpenSheetFreshness({
+        gpsTrigger: 'interval',
+        allowFetch: true,
+      });
+    }
+  }, [
+    currentLocationInput,
+    allowSuggestionFetch,
+    isSheetOpen,
+    isAppActive,
+    suggestionsController,
+    sheetController,
+  ]);
 
-  // Okresowe odświeżanie w tle (co 60 s) wyłącznie na widocznym ekranie i aktywnej aplikacji
+  // Okresowe odświeżanie w tle (co 60 s) wyłącznie na widocznym ekranie i aktywnej aplikacji przy zamkniętym arkuszu
   useEffect(() => {
     if (!backgroundRefreshEnabled) {
       return;
@@ -250,92 +365,70 @@ export function useReportFlow(isReportTabVisible: boolean) {
     };
   }, [backgroundRefreshEnabled, suggestionsController, triggerGpsRefresh]);
 
-  // Jeśli arkusz otwarto podczas ładowania podpowiedzi, uzupełniamy go tylko, gdy użytkownik jeszcze niczego nie wybrał
+  // Okresowe sprawdzanie świeżości otwartego arkusza „Zgłoś” (wiek podpowiedzi, wiek GPS, cofnięcie zegara)
   useEffect(() => {
-    if (!isSheetOpen || suggestionsState.suggestion === null) {
+    if (!isSheetOpen || !isAppActive) {
       return;
     }
-    setDraft((prev) =>
-      applyLateSuggestionToDraft(
-        prev,
-        suggestionsState.suggestion,
-        latestLocationInputRef.current.coords,
-      ),
-    );
-  }, [isSheetOpen, suggestionsState.suggestion]);
+
+    const timer = setInterval(() => {
+      void sheetController.checkOpenSheetFreshness({
+        gpsTrigger: 'interval',
+        allowFetch: true,
+      });
+    }, OPEN_SHEET_FRESHNESS_CHECK_INTERVAL_MS);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }, [isSheetOpen, isAppActive, sheetController]);
 
   const openSheet = useCallback(() => {
-    // Synchroniczna blokada ponownego otwarcia „Zgłoś” w trakcie trwającego wysyłania
-    if (submitController.isSubmittingSync()) {
-      return;
-    }
-    submitController.clearSheetError();
-    const current = latestLocationInputRef.current;
-    const fresh = suggestionsController.getFreshSuggestion(current);
-    setDraft(createDraftFromSuggestion(fresh, current.coords));
-    setIsLinePickerOpen(false);
-    setIsSheetOpen(true);
-
-    // Przy otwarciu arkusza ponawiamy GPS (także po błędzie/braku usług lub przyznaniu zgody w ustawieniach)
-    const triggeredGps = triggerGpsRefresh('open_sheet');
-    if (!triggeredGps && fresh === null && current.coords !== null) {
-      void suggestionsController.syncLocation(current, { force: true });
-    }
-  }, [submitController, suggestionsController, triggerGpsRefresh]);
+    sheetController.openSheet();
+  }, [sheetController]);
 
   const closeSheet = useCallback(() => {
-    if (submitController.isSubmittingSync()) {
-      return;
-    }
-    setIsLinePickerOpen(false);
-    setIsSheetOpen(false);
-    submitController.clearSheetError();
-  }, [submitController]);
+    sheetController.closeSheet();
+  }, [sheetController]);
+
+  const setIsLinePickerOpen = useCallback(
+    (open: boolean) => {
+      sheetController.setLinePickerOpen(open);
+    },
+    [sheetController],
+  );
 
   const handleOpenStopPicker = useCallback(() => {
-    setIsLinePickerOpen(false);
-    setDraft((prev) => setStopPickerOpen(prev, true));
-  }, []);
+    sheetController.openStopPicker();
+  }, [sheetController]);
 
   const handleCloseStopPicker = useCallback(() => {
-    setDraft((prev) => setStopPickerOpen(prev, false));
-  }, []);
+    sheetController.closeStopPicker();
+  }, [sheetController]);
 
   const handleStopSearchInteract = useCallback(() => {
-    setDraft((prev) => markStopSearchInteracted(prev));
-  }, []);
+    sheetController.markStopSearchInteracted();
+  }, [sheetController]);
 
   const handleSelectStop = useCallback(
     (stop: StopGroup) => {
-      submitController.clearSheetError();
-      setDraft((prev) => selectStopManually(prev, stop));
+      sheetController.selectStop(stop);
     },
-    [submitController],
+    [sheetController],
   );
 
   const handleSelectLine = useCallback(
     (line: string | null) => {
-      submitController.clearSheetError();
-      setDraft((prev) => selectLineManually(prev, line));
+      sheetController.selectLine(line);
     },
-    [submitController],
+    [sheetController],
   );
 
   const handleSelectCategory = useCallback(
     (category: CategoryId) => {
-      if (!draft.selectedStop) {
-        return;
-      }
-      void submitController.submit({
-        category,
-        stopGroupId: draft.selectedStop.id,
-        stopName: draft.selectedStop.name,
-        line: draft.selectedLine,
-        isManualStop: draft.isManualStop,
-        initiatedCoords: draft.suggestionSourceCoords,
-      });
+      void sheetController.handleCategoryTap(category);
     },
-    [draft, submitController],
+    [sheetController],
   );
 
   const handleUndo = useCallback(() => {
@@ -357,6 +450,9 @@ export function useReportFlow(isReportTabVisible: boolean) {
     linesMap,
     locationStatus: location.status,
     isLoadingSuggestion,
+    isRefreshingDraft,
+    isDraftStale,
+    draftRefreshError,
     suggestionError: suggestionsState.error,
     isSubmitting: submitState.isSubmitting,
     submittingCategory: submitState.submittingCategory,

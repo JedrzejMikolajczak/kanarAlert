@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { mockIncidents } from '@kanaralert/shared';
 import { describe, expect, it } from 'vitest';
 import {
@@ -66,5 +68,16 @@ describe('incidentFilters', () => {
       line: '999',
     });
     expect(emptyMatch).toEqual([]);
+  });
+
+  it('w pasku filtrów aktywna linia jest pokazana raz (osobne pole dotyku do usunięcia, bez duplikatu w pigułkach)', () => {
+    const filterBarSource = fs.readFileSync(path.join(__dirname, 'IncidentFilterBar.tsx'), 'utf8');
+    expect(filterBarSource).toContain('activeLineClearButton');
+    expect(filterBarSource).toContain('filterClearLinePrefix');
+    // Pasek pigułek pokazuje tylko kategorie, bez powtarzania filtra linii
+    expect(filterBarSource).not.toContain('filters.line ? (\n              <Pressable');
+    expect(filterBarSource).not.toContain(
+      '`${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`\n                </Text>',
+    );
   });
 });

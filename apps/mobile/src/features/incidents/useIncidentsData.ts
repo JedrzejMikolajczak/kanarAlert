@@ -78,15 +78,17 @@ export function useIncidentsData(
 
   const trackerRef = useRef(createVoteSyncTracker());
 
-  // Po zmianie konta (logowanie / wylogowanie) czyścimy lokalne nakładki głosów
+  // Poprzednie zgłoszenia tego samego użytkownika (czyszczone przy zmianie konta, aby nie mieszać myVote/isMine)
+  const lastResolvedIncidentsRef = useRef<Incident[]>([]);
+
+  // Po zmianie konta (logowanie / wylogowanie) czyścimy lokalne nakładki głosów i poprzednie zgłoszenia
   const previousUserIdRef = useRef<string | null>(user?.id ?? null);
-  useEffect(() => {
-    const currentUserId = user?.id ?? null;
-    if (previousUserIdRef.current !== currentUserId) {
-      previousUserIdRef.current = currentUserId;
-      trackerRef.current.clear();
-    }
-  }, [user?.id]);
+  const currentUserId = user?.id ?? null;
+  if (previousUserIdRef.current !== currentUserId) {
+    previousUserIdRef.current = currentUserId;
+    trackerRef.current.clear();
+    lastResolvedIncidentsRef.current = [];
+  }
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -247,12 +249,18 @@ export function useIncidentsData(
     [client, queryClient],
   );
 
+  if (incidentsQuery.data !== undefined) {
+    lastResolvedIncidentsRef.current = incidentsQuery.data.incidents;
+  }
+
   const stickyState = useStickyQueryState({
     data: incidentsQuery.data,
     error: incidentsQuery.error,
     isPending: incidentsQuery.isPending,
     isFetching: incidentsQuery.isFetching,
   });
+
+  const previousIncidentsForPreview = lastResolvedIncidentsRef.current;
 
   const viewState = useMemo(
     () =>
@@ -261,6 +269,8 @@ export function useIncidentsData(
         isPending: incidentsQuery.isPending,
         isFetching: incidentsQuery.isFetching,
         error: incidentsQuery.data === undefined ? stickyState.error : incidentsQuery.error,
+        previousIncidents: previousIncidentsForPreview,
+        filters,
       }),
     [
       incidentsQuery.data,
@@ -268,6 +278,8 @@ export function useIncidentsData(
       incidentsQuery.isFetching,
       incidentsQuery.error,
       stickyState.error,
+      previousIncidentsForPreview,
+      filters,
     ],
   );
 

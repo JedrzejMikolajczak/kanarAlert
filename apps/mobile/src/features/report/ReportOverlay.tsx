@@ -104,6 +104,9 @@ export function ReportOverlay({ tabBarHeight, ticketReminderSlot }: ReportOverla
         linesMap={flow.linesMap}
         locationStatus={flow.locationStatus}
         isLoadingSuggestion={flow.isLoadingSuggestion}
+        isRefreshingDraft={flow.isRefreshingDraft}
+        isDraftStale={flow.isDraftStale}
+        draftRefreshError={flow.draftRefreshError}
         suggestionError={flow.suggestionError}
         isSubmitting={flow.isSubmitting}
         submittingCategory={flow.submittingCategory}

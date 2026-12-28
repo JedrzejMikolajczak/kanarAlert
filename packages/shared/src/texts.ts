@@ -172,6 +172,7 @@ export const MOBILE_TEXTS = {
     filterCategoriesButton: 'Kategorie',
     filterAllLines: 'Wszystkie linie',
     filterLinePrefix: 'Linia',
+    filterClearLinePrefix: 'Usuń filtr linii',
     filterLinePickerTitle: 'Wybierz linię',
     filterLineSearchPlaceholder: 'Szukaj linii (np. 5, 169)…',
     filterLineEmpty: 'Nie znaleziono pasującej linii.',
@@ -208,6 +209,7 @@ export const MOBILE_TEXTS = {
     stopSheetTitlePrefix: 'Zgłoszenia na przystanku',
     stopSheetClose: 'Zamknij listę zgłoszeń przystanku',
     stopSheetEmpty: 'Brak aktywnych zgłoszeń na tym przystanku.',
+    stopSheetError: 'Nie udało się pobrać zgłoszeń dla tego przystanku.',
     groupMarkerCountSuffix: 'zgłoszeń',
     activeCountSingle: '1 aktywne zgłoszenie',
     activeCountPrefix: 'Aktywne zgłoszenia:',
@@ -391,6 +393,22 @@ export const MOBILE_TEXTS = {
     linePickerEmpty: 'Brak linii przypisanych do tego przystanku.',
     linePickerSearchPlaceholder: 'Szukaj linii…',
     loadingSuggestion: 'Szukam najbliższego przystanku…',
+    refreshingStopHint: 'Aktualizowanie przystanku…',
+    stopUpdatedNotice: 'Zaktualizowano przystanek.',
+    lineUpdatedNotice: 'Zaktualizowano linię.',
+    stopVerifiedNotice: 'Sprawdzono przystanek — dotknij ponownie, aby wysłać.',
+    stopSwapGuardHint: 'Sprawdź zaktualizowany przystanek i dotknij ponownie, aby wysłać.',
+    staleStopHint:
+      'Podpowiedź wymaga odświeżenia — dotknięcie kategorii pobierze aktualny przystanek.',
+    staleStopNoLocationHint:
+      'Przystanek może być nieaktualny — brak dostępu do lokalizacji. Wybierz przystanek ręcznie.',
+    staleStopRefreshErrorHint:
+      'Nie udało się zaktualizować przystanku. Sprawdź połączenie lub wybierz przystanek ręcznie.',
+    noNearbyStopAfterRefreshHint: 'W pobliżu nie ma już przystanku. Wybierz przystanek ręcznie.',
+    noNearbyStopWithLineHintTemplate:
+      'W pobliżu nie ma już przystanku. Wybierz przystanek ręcznie (linia {line} zostanie zachowana, jeśli go obsługuje).',
+    lineStopMismatchNoticeTemplate:
+      'Nowy przystanek ({newStop}) nie obsługuje linii {line}. Zmień przystanek lub linię, albo dotknij kategorię ponownie, aby wysłać dla „{currentStop}”.',
     noNearbyStopHint: 'Brak przystanku w pobliżu. Wybierz przystanek poniżej.',
     noLocationHint: 'Brak dostępu do lokalizacji. Wybierz przystanek poniżej.',
     suggestionErrorHint: 'Nie udało się pobrać podpowiedzi. Wybierz przystanek poniżej.',

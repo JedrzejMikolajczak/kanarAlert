@@ -752,7 +752,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | DONE | Gemini / Claude |
 | T29 | Demo jednym poleceniem | T22, T23 | DONE | Gemini / Claude |
 | T30 | Planuj: świeże położenie i godziny | T26 | DONE | Gemini / Claude |
-| T31 | Mapa i Zgłoś: aktualny przystanek | T28 | TODO | |
+| T31 | Mapa i Zgłoś: aktualny przystanek | T28 | DONE | Gemini / Claude |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
@@ -970,3 +970,9 @@ Zrobione: „Moja lokalizacja” w Planuj odświeża GPS starszy niż 1 min (lim
 Sprawdzone: `npm ci && npm run check` → 0 (58 plików, 386/386); `vitest run` dla lokalizacji i planera oraz tymczasowa sonda (błąd GPS z zachowaną pozycją nie pyta o podpowiedź w „Zgłoś”, trasa bez przejazdu nie daje paska) → 48/48; `expo export` → 0; przegląd diffu: brak nowych `Date.now`, `new Date()` i `console`. Nie uruchamiałem symulatora ani telefonu.
 Odstępstwa od planu: 5 nowych tekstów w `packages/shared/src/texts.ts` (poza listą plików zadania).
 Następny agent musi wiedzieć: `useLocation` zachowuje teraz `coords` przy `loading` i `error`, więc nie traktuj samego `coords !== null` jako świeżej pozycji (sprawdzaj `status` lub `updatedAtMs`); `refresh()` zwraca `LocationState` i dołącza do trwającego odczytu, a bez `timeoutMs` czeka do jego końca; w T24 sprawdzić na telefonie ruch z „Moją lokalizacją”, „Szukaj od teraz”, powrót sieci i aplikacji oraz zawijanie `·` przy dużej czcionce.
+
+### 2026-12-28 · T31 · Gemini, review: Claude
+Zrobione: otwarty arkusz „Zgłoś” odświeża podpowiedziany przystanek (zamraża go tylko ręczny wybór przystanku; ręczna linia zostaje, a konflikt linii z nowym przystankiem zatrzymuje pierwsze dotknięcie); przypomnienie o bilecie na liście zgłoszeń i liście przystanku; bez chwilowego „Brak aktywnych zgłoszeń”; filtr linii pokazany raz.
+Sprawdzone: `npm ci && npm run check` → 411/411; `npx vitest run apps/mobile/src/features/{report,incidents,ticket}` → 83/83; `npx expo export` → kod 0; przejrzane zrzuty z symulatora od Gemini (lista, arkusz przystanku, filtry; dużą czcionką), nie na fizycznym telefonie.
+Odstępstwa od planu: nowe teksty w `packages/shared/src/texts.ts`.
+Następny agent musi wiedzieć: nie sprawdzono GPS w ruchu ani VoiceOver na telefonie (do T24). Znane braki: (1) przy ręcznej linii lub „bez linii” po odpowiedzi `stop: null` arkusz nie uzupełni przystanku sam, trzeba wybrać ręcznie albo otworzyć arkusz ponownie; (2) świadome potwierdzenie starego przystanku przy konflikcie linii idzie jako ręczny wybór, więc po długim logowaniu gościa nie ma ponownej prośby o potwierdzenie.

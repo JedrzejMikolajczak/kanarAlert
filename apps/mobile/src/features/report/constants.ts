@@ -48,3 +48,14 @@ export const PENDING_REPORT_MAX_AGE_MS = 2 * 60_000;
  * Tolerancja cofnięcia zegara (np. restart serwera demo), po której podpowiedź jest unieważniana.
  */
 export const CLOCK_REWIND_TOLERANCE_MS = 5_000;
+
+/**
+ * Krótkie okno ochronne po automatycznej podmianie podpowiedzianego przystanku/linii (1 s).
+ * Zapobiega wysłaniu świeżo podmienionego przystanku przypadkowym dotknięciem pod palcem.
+ */
+export const SUGGESTION_SWAP_GUARD_MS = 1_000;
+
+/**
+ * Odstęp sprawdzania świeżości otwartego arkusza „Zgłoś” (15 s).
+ */
+export const OPEN_SHEET_FRESHNESS_CHECK_INTERVAL_MS = 15_000;

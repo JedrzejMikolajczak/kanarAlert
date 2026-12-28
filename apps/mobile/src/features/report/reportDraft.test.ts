@@ -3,7 +3,10 @@ import type { ReportSuggestionsResponse, StopGroup } from '@kanaralert/shared';
 import { PENDING_REPORT_MAX_AGE_MS } from './constants';
 import {
   applyLateSuggestionToDraft,
+  applyRefreshedSuggestionToDraft,
   createDraftFromSuggestion,
+  isDraftInSwapGuardWindow,
+  isDraftSuggestionFresh,
   isPendingReportStale,
   markStopSearchInteracted,
   selectLineManually,
@@ -171,5 +174,86 @@ describe('reportDraft', () => {
         currentCoords: { lat: 52.411, lon: 16.9125 },
       }),
     ).toBe(false);
+  });
+
+  it('sprawdza świeżość szkicu i okno ochronne po podmianie podpowiedzi', () => {
+    const start = 1_000_000;
+    const coords = { lat: STOP_KAPONIERA.lat, lon: STOP_KAPONIERA.lon };
+    const meta = {
+      fetchedAtMs: start,
+      fetchedCoords: coords,
+      fetchedSource: 'gps' as const,
+      fetchedGpsReadingAtMs: start,
+    };
+    const draft = createDraftFromSuggestion(SUGGESTION_KAPONIERA, coords, meta);
+
+    // Świeża podpowiedź
+    expect(
+      isDraftSuggestionFresh(
+        draft,
+        { coords, status: 'granted', source: 'gps', gpsReadingAtMs: start },
+        start + 30_000,
+      ),
+    ).toBe(true);
+
+    // Przesunięcie o ~200 m -> nieświeża
+    expect(
+      isDraftSuggestionFresh(
+        draft,
+        {
+          coords: { lat: 52.4101, lon: 16.9125 },
+          status: 'granted',
+          source: 'gps',
+          gpsReadingAtMs: start + 30_000,
+        },
+        start + 30_000,
+      ),
+    ).toBe(false);
+
+    // Podmiana przystanku ustawia osłonę 1 s i spokojny komunikat
+    const swapped = applyRefreshedSuggestionToDraft(
+      draft,
+      SUGGESTION_POLITECHNIKA,
+      {
+        fetchedAtMs: start + 30_000,
+        fetchedCoords: { lat: STOP_POLITECHNIKA.lat, lon: STOP_POLITECHNIKA.lon },
+        fetchedSource: 'gps',
+        fetchedGpsReadingAtMs: start + 30_000,
+      },
+      start + 30_000,
+    );
+    expect(swapped.changed).toBe(true);
+    expect(swapped.draft.selectedStop?.id).toBe(STOP_POLITECHNIKA.id);
+    expect(swapped.draft.suggestionNotice).toBeTruthy();
+    expect(isDraftInSwapGuardWindow(swapped.draft, start + 30_500)).toBe(true);
+    expect(isDraftInSwapGuardWindow(swapped.draft, start + 31_000)).toBe(false);
+
+    // Ręczny wybór samej linii NIE zamraża przystanku: nowy przystanek obsługujący linię 13 podmienia przystanek z zachowaniem linii
+    const manualLine = selectLineManually(swapped.draft, '13');
+    expect(isDraftInSwapGuardWindow(manualLine, start + 30_100)).toBe(false);
+    const afterStopSwapWithManualLine = applyRefreshedSuggestionToDraft(
+      manualLine,
+      SUGGESTION_KAPONIERA,
+      meta,
+      start + 30_200,
+    );
+    expect(afterStopSwapWithManualLine.changed).toBe(true);
+    expect(afterStopSwapWithManualLine.draft.selectedStop?.id).toBe(STOP_KAPONIERA.id);
+    expect(afterStopSwapWithManualLine.draft.selectedLine).toBe('13');
+    expect(afterStopSwapWithManualLine.draft.isManualLine).toBe(true);
+    expect(isDraftInSwapGuardWindow(afterStopSwapWithManualLine.draft, start + 30_500)).toBe(true);
+
+    // Ręczny wybór PRZYSTANKU zamraża przystanek i znosi osłonę
+    const manualStop = selectStopManually(afterStopSwapWithManualLine.draft, STOP_POLITECHNIKA);
+    expect(isDraftInSwapGuardWindow(manualStop, start + 30_600)).toBe(false);
+    const afterManualStopAttempt = applyRefreshedSuggestionToDraft(
+      manualStop,
+      SUGGESTION_KAPONIERA,
+      meta,
+      start + 30_700,
+    );
+    expect(afterManualStopAttempt.changed).toBe(false);
+    expect(afterManualStopAttempt.draft.selectedStop?.id).toBe(STOP_POLITECHNIKA.id);
+    expect(afterManualStopAttempt.draft.selectedLine).toBe('13');
   });
 });

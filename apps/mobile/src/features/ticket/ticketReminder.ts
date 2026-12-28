@@ -2,7 +2,12 @@ import { TICKET_REMINDER, type CategoryId, type Incident } from '@kanaralert/sha
 
 export type TicketReminderVariant = 'light' | 'dark';
 
-export type TicketReminderPlacement = 'journey_start' | 'report_confirmed' | 'incident_detail';
+export type TicketReminderPlacement =
+  | 'journey_start'
+  | 'report_confirmed'
+  | 'incident_detail'
+  | 'incidents_list'
+  | 'stop_incidents_sheet';
 
 export const TICKET_REMINDER_TEXT = TICKET_REMINDER;
 
@@ -18,6 +23,15 @@ export function shouldShowTicketReminderForIncident(
   return shouldShowTicketReminderForCategory(incident?.category);
 }
 
+export function shouldShowTicketReminderForIncidents(
+  incidents: readonly Pick<Incident, 'category'>[] | null | undefined,
+): boolean {
+  if (!incidents || incidents.length === 0) {
+    return false;
+  }
+  return incidents.some((item) => shouldShowTicketReminderForIncident(item));
+}
+
 export function shouldShowTicketReminderForJourney(started: boolean): boolean {
   return started;
 }
@@ -27,6 +41,8 @@ export function getTicketReminderText(placement: TicketReminderPlacement): strin
     case 'journey_start':
     case 'report_confirmed':
     case 'incident_detail':
+    case 'incidents_list':
+    case 'stop_incidents_sheet':
       return TICKET_REMINDER;
   }
 }
