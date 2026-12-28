@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type Journey } from '@kanaralert/shared';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { EmptyState, ScreenContainer } from '../../components';
 import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
@@ -23,6 +23,7 @@ type JourneyDetailsScreenViewProps = {
 
 export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenViewProps) {
   const router = useRouter();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [started, setStarted] = useState(false);
   const [retained, setRetained] = useState<{ id: string | undefined; journey: Journey | null }>(
     () => ({
@@ -44,6 +45,11 @@ export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenView
     } else {
       router.replace('/(tabs)');
     }
+  };
+
+  const handleStartJourney = () => {
+    setStarted(true);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
   return (
@@ -75,46 +81,58 @@ export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenView
           onAction={handleBackToPlanner}
         />
       ) : (
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          <View style={styles.summarySection}>
-            <View style={styles.summaryTopRow}>
-              <View style={styles.summaryTimesWrap}>
-                <Text style={styles.summaryTimes}>
-                  {formatWarsawTimeHHMM(journey.departAt)} →{' '}
-                  {formatWarsawTimeHHMM(journey.arriveAt)}
-                </Text>
-                {getWarsawDayDiff(journey.departAt, journey.arriveAt) > 0 ? (
-                  <View style={styles.nextDayBadge}>
-                    <Text maxFontSizeMultiplier={1.3} style={styles.nextDayText}>
-                      {MOBILE_TEXTS.planner.card.nextDayBadge}
-                    </Text>
-                  </View>
-                ) : null}
+        <View style={styles.contentWrap}>
+          <ScrollView
+            ref={scrollRef}
+            showsVerticalScrollIndicator
+            persistentScrollbar
+            indicatorStyle="black"
+            contentContainerStyle={styles.scrollContent}
+          >
+            <View style={styles.summarySection}>
+              <View style={styles.summaryTopRow}>
+                <View style={styles.summaryTimesWrap}>
+                  <Text style={styles.summaryTimes}>
+                    {formatWarsawTimeHHMM(journey.departAt)} →{' '}
+                    {formatWarsawTimeHHMM(journey.arriveAt)}
+                  </Text>
+                  {getWarsawDayDiff(journey.departAt, journey.arriveAt) > 0 ? (
+                    <View style={styles.nextDayBadge}>
+                      <Text maxFontSizeMultiplier={1.3} style={styles.nextDayText}>
+                        {MOBILE_TEXTS.planner.card.nextDayBadge}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.summaryDuration}>{formatDuration(journey.durationS)}</Text>
               </View>
-              <Text style={styles.summaryDuration}>{formatDuration(journey.durationS)}</Text>
+              <Text style={styles.summaryMeta}>
+                {formatTransfers(journey.transfers, isWalkOnlyJourney(journey))}
+                {journey.walkM > 0
+                  ? ` · ${MOBILE_TEXTS.planner.card.walkPrefix} ${formatDistance(journey.walkM)}`
+                  : ''}
+              </Text>
             </View>
-            <Text style={styles.summaryMeta}>
-              {formatTransfers(journey.transfers, isWalkOnlyJourney(journey))}
-              {journey.walkM > 0
-                ? ` · ${MOBILE_TEXTS.planner.card.walkPrefix} ${formatDistance(journey.walkM)}`
-                : ''}
-            </Text>
-          </View>
 
-          <View style={styles.mapSection}>
-            <JourneyMap journey={journey} />
-          </View>
+            {started ? (
+              <View style={styles.startedInScroll}>
+                <JourneyStartSection journey={journey} started onStart={handleStartJourney} />
+              </View>
+            ) : null}
 
-          <JourneyTimeline journey={journey} />
+            <View style={styles.mapSection}>
+              <JourneyMap journey={journey} />
+            </View>
 
-          <View style={styles.startSection}>
-            <JourneyStartSection
-              journey={journey}
-              started={started}
-              onStart={() => setStarted(true)}
-            />
-          </View>
-        </ScrollView>
+            <JourneyTimeline journey={journey} />
+          </ScrollView>
+
+          {!started ? (
+            <View style={styles.startSection}>
+              <JourneyStartSection journey={journey} started={false} onStart={handleStartJourney} />
+            </View>
+          ) : null}
+        </View>
       )}
     </ScreenContainer>
   );
@@ -147,8 +165,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  contentWrap: {
+    flex: 1,
+  },
   scrollContent: {
-    paddingBottom: spacing.xxl,
+    paddingBottom: spacing.lg,
   },
   summarySection: {
     paddingHorizontal: SCREEN_PADDING,
@@ -201,8 +222,16 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.sm,
   },
+  startedInScroll: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.md,
+  },
   startSection: {
     paddingHorizontal: SCREEN_PADDING,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderSubtle,
+    backgroundColor: colors.background,
   },
 });

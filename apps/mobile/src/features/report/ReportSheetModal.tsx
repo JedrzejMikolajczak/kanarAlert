@@ -18,12 +18,21 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LocationStatus } from '../../api/location';
 import { LineBadge } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import {
+  colors,
+  elevation,
+  MIN_TOUCH_TARGET,
+  radii,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
 import { getCategoryIconName } from '../incidents/categoryMeta';
 import { StopSearchInput, StopSearchResultsList, useStopSearch } from '../stops';
 import type { ReportDraftState } from './reportDraft';
@@ -89,6 +98,8 @@ export function ReportSheetModal({
   onSelectCategory,
 }: ReportSheetModalProps) {
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  const useSingleColumnTiles = fontScale >= 1.35;
   const titleRef = useRef<ComponentRef<typeof Text> | null>(null);
   const stopSearch = useStopSearch({ limit: 8 });
   const clearStopSearch = stopSearch.clear;
@@ -144,6 +155,12 @@ export function ReportSheetModal({
     onCloseStopPicker();
   };
 
+  const statusHint = isSubmitting
+    ? MOBILE_TEXTS.report.submittingHint
+    : draft.selectedStop === null
+      ? MOBILE_TEXTS.report.tilesDisabledHint
+      : null;
+
   const renderCategoryTilesSection = () => (
     <>
       {sheetError ? (
@@ -163,13 +180,7 @@ export function ReportSheetModal({
         </View>
       ) : null}
 
-      <Text style={styles.tilesHint}>
-        {isSubmitting
-          ? MOBILE_TEXTS.report.submittingHint
-          : draft.selectedStop === null
-            ? MOBILE_TEXTS.report.tilesDisabledHint
-            : MOBILE_TEXTS.report.tilesReadyHint}
-      </Text>
+      {statusHint ? <Text style={styles.tilesHint}>{statusHint}</Text> : null}
 
       <View style={styles.tilesGrid}>
         {CATEGORIES.map((category) => {
@@ -189,18 +200,16 @@ export function ReportSheetModal({
               onPress={() => onSelectCategory(category.id)}
               style={({ pressed }) => [
                 styles.tile,
+                useSingleColumnTiles && styles.tileSingleColumn,
                 tilesDisabled && styles.tileDisabled,
                 pressed && !tilesDisabled && styles.tilePressed,
               ]}
             >
-              <View
-                style={[styles.tileIconWrap, { backgroundColor: category.color }]}
-                accessibilityElementsHidden
-              >
+              <View style={styles.tileIconSlot} accessibilityElementsHidden>
                 {isThisSubmitting ? (
-                  <ActivityIndicator size="small" color={colors.textOnDark} />
+                  <ActivityIndicator size="small" color={category.color} />
                 ) : (
-                  <Ionicons name={iconName} size={22} color={colors.textOnDark} />
+                  <Ionicons name={iconName} size={24} color={category.color} />
                 )}
               </View>
               <Text style={styles.tileLabel}>{category.label}</Text>
@@ -231,7 +240,7 @@ export function ReportSheetModal({
           onPress={onClose}
         />
 
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
           <View style={styles.handle} accessibilityElementsHidden />
 
           <View style={styles.header}>
@@ -243,12 +252,14 @@ export function ReportSheetModal({
                 style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
               >
                 <Ionicons
-                  name="arrow-back"
+                  name="chevron-back"
                   size={20}
-                  color={colors.primary}
+                  color={colors.textPrimary}
                   accessibilityElementsHidden
                 />
-                <Text style={styles.backButtonText}>{MOBILE_TEXTS.report.backToCategories}</Text>
+                <Text maxFontSizeMultiplier={1.35} style={styles.backButtonText}>
+                  {MOBILE_TEXTS.report.backToCategories}
+                </Text>
               </Pressable>
             ) : null}
 
@@ -335,7 +346,7 @@ export function ReportSheetModal({
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
             >
-              <View style={styles.contextCard}>
+              <View style={styles.contextBlock}>
                 <View style={styles.contextRow}>
                   <View style={styles.contextMain}>
                     <Text style={styles.contextLabel}>{MOBILE_TEXTS.report.stopLabel}</Text>
@@ -348,7 +359,7 @@ export function ReportSheetModal({
                     onPress={onOpenStopPicker}
                     style={({ pressed }) => [styles.changeButton, pressed && styles.pressed]}
                   >
-                    <Text style={styles.changeButtonText}>
+                    <Text maxFontSizeMultiplier={1.35} style={styles.changeButtonText}>
                       {MOBILE_TEXTS.report.changeStopButton}
                     </Text>
                   </Pressable>
@@ -365,7 +376,7 @@ export function ReportSheetModal({
                           line={draft.selectedLine}
                           color={selectedLineInfo?.color}
                           mode={selectedLineInfo?.mode}
-                          size="md"
+                          size="sm"
                         />
                       ) : (
                         <Text style={styles.noLineText}>{MOBILE_TEXTS.report.noLineLabel}</Text>
@@ -401,7 +412,7 @@ export function ReportSheetModal({
                       onPress={onOpenLinePicker}
                       style={({ pressed }) => [styles.changeButton, pressed && styles.pressed]}
                     >
-                      <Text style={styles.changeButtonText}>
+                      <Text maxFontSizeMultiplier={1.35} style={styles.changeButtonText}>
                         {draft.selectedLine
                           ? MOBILE_TEXTS.report.changeLineButton
                           : MOBILE_TEXTS.report.chooseLineButton}
@@ -431,23 +442,19 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: 'rgba(23, 25, 28, 0.45)',
   },
   sheet: {
     backgroundColor: colors.background,
     borderTopLeftRadius: radii.lg,
     borderTopRightRadius: radii.lg,
-    maxHeight: '88%',
+    maxHeight: '90%',
     paddingTop: spacing.sm,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    elevation: 12,
+    ...elevation.fab,
   },
   handle: {
     alignSelf: 'center',
-    width: 40,
+    width: 36,
     height: 4,
     borderRadius: radii.full,
     backgroundColor: colors.border,
@@ -457,9 +464,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    borderBottomWidth: 1,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderSubtle,
     gap: spacing.sm,
   },
@@ -471,13 +478,14 @@ const styles = StyleSheet.create({
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: 2,
     minHeight: MIN_TOUCH_TARGET,
-    paddingRight: spacing.sm,
+    paddingRight: spacing.xs,
+    marginLeft: -spacing.xs,
   },
   backButtonText: {
     ...typography.bodyBold,
-    color: colors.primary,
+    color: colors.textPrimary,
   },
   closeButton: {
     minWidth: MIN_TOUCH_TARGET,
@@ -485,10 +493,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.md,
+    marginRight: -spacing.sm,
   },
   stopSearchLayout: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.sm,
     gap: spacing.sm,
     flexShrink: 1,
   },
@@ -499,7 +508,7 @@ const styles = StyleSheet.create({
   disabledTilesScroll: {
     paddingTop: spacing.xs,
     paddingBottom: spacing.sm,
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   searchHint: {
     ...typography.body,
@@ -507,9 +516,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
     gap: spacing.md,
   },
   loadingRow: {
@@ -522,16 +531,13 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   missingStopHint: {
-    ...typography.body,
+    ...typography.caption,
     color: colors.textSecondary,
   },
-  contextCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+  contextBlock: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
+    paddingBottom: spacing.xs,
   },
   contextRow: {
     flexDirection: 'row',
@@ -539,15 +545,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
     minHeight: MIN_TOUCH_TARGET,
+    paddingVertical: spacing.xs,
   },
   contextMain: {
     flex: 1,
-    flexShrink: 1,
+    minWidth: 0,
     gap: 2,
   },
   contextLabel: {
-    ...typography.label,
-    color: colors.textSecondary,
+    ...typography.caption,
+    color: colors.textMuted,
   },
   stopName: {
     ...typography.subheading,
@@ -580,16 +587,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.md,
-    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   changeButtonText: {
-    ...typography.bodyBold,
-    color: colors.primary,
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.textPrimary,
   },
   divider: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
     backgroundColor: colors.borderSubtle,
-    marginVertical: spacing.xs,
   },
   errorBox: {
     flexDirection: 'row',
@@ -619,7 +628,7 @@ const styles = StyleSheet.create({
   tile: {
     flexBasis: '47%',
     flexGrow: 1,
-    minHeight: 88,
+    minHeight: 74,
     padding: spacing.md,
     borderRadius: radii.md,
     borderWidth: 1,
@@ -629,6 +638,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
+  tileSingleColumn: {
+    flexBasis: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    minHeight: MIN_TOUCH_TARGET + 8,
+  },
   tileDisabled: {
     opacity: 0.45,
     backgroundColor: colors.surfaceMuted,
@@ -637,16 +653,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderColor: colors.primary,
   },
-  tileIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: radii.md,
-    alignItems: 'center',
+  tileIconSlot: {
+    height: 24,
     justifyContent: 'center',
   },
   tileLabel: {
     ...typography.bodyBold,
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   pressed: {
     opacity: 0.78,

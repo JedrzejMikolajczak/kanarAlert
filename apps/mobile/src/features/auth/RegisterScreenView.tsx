@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { getUserErrorMessage, useAppConfig } from '../../api';
 import { ScreenContainer } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { useAuth } from './AuthProvider';
 import { validateRegisterInput, type RegisterFieldErrors } from './validation';
 
@@ -115,15 +115,11 @@ export function RegisterScreenView() {
             accessibilityRole="button"
             accessibilityLabel={MOBILE_TEXTS.auth.cancelButton}
             onPress={handleCancel}
-            style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
+            style={({ pressed }) => [styles.cancelButton, pressed && styles.cancelButtonPressed]}
           >
-            <Ionicons
-              name="chevron-back"
-              size={22}
-              color={colors.textPrimary}
-              accessibilityElementsHidden
-            />
-            <Text style={styles.backButtonText}>{MOBILE_TEXTS.auth.cancelButton}</Text>
+            <Text maxFontSizeMultiplier={1.35} style={styles.cancelButtonText}>
+              {MOBILE_TEXTS.auth.cancelButton}
+            </Text>
           </Pressable>
         </View>
 
@@ -131,19 +127,16 @@ export function RegisterScreenView() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.headerBlock}>
-            <Text accessibilityRole="header" style={styles.title}>
-              {MOBILE_TEXTS.auth.registerTitle}
-            </Text>
-            <Text style={styles.subtitle}>{MOBILE_TEXTS.auth.registerSubtitle}</Text>
-          </View>
+          <Text accessibilityRole="header" style={styles.title}>
+            {MOBILE_TEXTS.auth.registerTitle}
+          </Text>
 
           {hasPendingAction ? (
             <View accessible accessibilityRole="summary" style={styles.infoBanner}>
               <Ionicons
                 name="information-circle-outline"
                 size={20}
-                color={colors.primary}
+                color={colors.textPrimary}
                 accessibilityElementsHidden
               />
               <Text style={styles.infoBannerText}>
@@ -252,8 +245,6 @@ export function RegisterScreenView() {
                     setFieldErrors((prev) => ({ ...prev, password: undefined }));
                   }
                 }}
-                placeholder={MOBILE_TEXTS.auth.passwordRegisterPlaceholder}
-                placeholderTextColor={colors.textMuted}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -369,7 +360,7 @@ export function RegisterScreenView() {
             ]}
           >
             {isSubmitting ? <ActivityIndicator size="small" color={colors.textOnPrimary} /> : null}
-            <Text style={styles.submitButtonText}>
+            <Text maxFontSizeMultiplier={1.35} style={styles.submitButtonText}>
               {isSubmitting
                 ? MOBILE_TEXTS.auth.submittingRegister
                 : MOBILE_TEXTS.auth.registerButton}
@@ -401,53 +392,50 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topBar: {
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: SCREEN_PADDING - spacing.sm,
     paddingVertical: spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
   },
-  backButton: {
+  cancelButton: {
     minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: spacing.sm,
     borderRadius: radii.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
+    justifyContent: 'center',
   },
-  backButtonPressed: {
+  cancelButtonPressed: {
     backgroundColor: colors.surfaceMuted,
   },
-  backButtonText: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
+  cancelButtonText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   scrollContent: {
-    padding: spacing.lg,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.lg,
     gap: spacing.lg,
     paddingBottom: spacing.xxl,
-  },
-  headerBlock: {
-    gap: spacing.xs,
   },
   title: {
     ...typography.title,
     color: colors.textPrimary,
   },
-  subtitle: {
-    ...typography.body,
-    color: colors.textSecondary,
-  },
   infoBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     borderRadius: radii.md,
     padding: spacing.md,
   },
   infoBannerText: {
     ...typography.caption,
-    color: colors.primary,
+    color: colors.textPrimary,
     fontWeight: '600',
     flex: 1,
   },
@@ -509,7 +497,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radii.md,
     paddingHorizontal: spacing.md,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
     ...typography.body,
     color: colors.textPrimary,
   },
@@ -518,7 +506,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radii.md,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -552,16 +540,17 @@ const styles = StyleSheet.create({
   checkboxRow: {
     minHeight: MIN_TOUCH_TARGET,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: spacing.md,
     paddingVertical: spacing.xs,
   },
   checkbox: {
     width: 24,
     height: 24,
+    marginTop: 1,
     borderRadius: radii.sm,
     borderWidth: 2,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
@@ -588,11 +577,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
   },
   legalLinkPressed: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceMuted,
   },
   legalLinkText: {
     ...typography.bodyBold,
-    color: colors.primary,
+    color: colors.textPrimary,
     textDecorationLine: 'underline',
   },
   submitButton: {
@@ -634,10 +623,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
   },
   switchButtonPressed: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surfaceMuted,
   },
   switchActionText: {
     ...typography.bodyBold,
-    color: colors.primary,
+    color: colors.textPrimary,
+    textDecorationLine: 'underline',
   },
 });

@@ -1,14 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
-import { MOBILE_TEXTS, type Incident } from '@kanaralert/shared';
+import {
+  CATEGORIES_BY_ID,
+  MOBILE_TEXTS,
+  type Incident,
+  type LineSummary,
+} from '@kanaralert/shared';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CategoryBadge } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
-import { formatIncidentTitle } from './categoryMeta';
+import { LineBadge } from '../../components';
+import {
+  colors,
+  elevation,
+  MIN_TOUCH_TARGET,
+  radii,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
+import { formatIncidentTitle, getCategoryIconName } from './categoryMeta';
 import { formatExpirationLabel } from './expiration';
 
 type StopIncidentsSheetProps = {
   stopName: string;
   incidents: Incident[];
+  linesMap?: ReadonlyMap<string, LineSummary>;
   clockTickMs: number;
   onSelectIncident: (incidentId: string) => void;
   onClose: () => void;
@@ -17,6 +31,7 @@ type StopIncidentsSheetProps = {
 export function StopIncidentsSheet({
   stopName,
   incidents,
+  linesMap,
   clockTickMs,
   onSelectIncident,
   onClose,
@@ -25,10 +40,10 @@ export function StopIncidentsSheet({
     <View style={styles.sheet}>
       <View style={styles.headerRow}>
         <View style={styles.titleWrap}>
-          <Text style={styles.subtitle}>{MOBILE_TEXTS.map.stopSheetTitlePrefix}</Text>
           <Text style={styles.title} numberOfLines={1}>
             {`${stopName} (${incidents.length})`}
           </Text>
+          <Text style={styles.subtitle}>{MOBILE_TEXTS.map.stopSheetTitlePrefix}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -44,43 +59,66 @@ export function StopIncidentsSheet({
         <Text style={styles.emptyText}>{MOBILE_TEXTS.map.stopSheetEmpty}</Text>
       ) : (
         <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
-          {incidents.map((incident) => {
+          {incidents.map((incident, index) => {
+            const category = CATEGORIES_BY_ID[incident.category];
+            const iconName = getCategoryIconName(incident.category);
+            const lineInfo = incident.line ? linesMap?.get(incident.line) : undefined;
             const title = formatIncidentTitle(incident);
             const expiration = formatExpirationLabel(incident.expiresAt, clockTickMs);
             return (
-              <Pressable
-                key={incident.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${title}. ${expiration}. ${MOBILE_TEXTS.map.confirmsCountLabel}: ${incident.confirms}, ${MOBILE_TEXTS.map.rejectsCountLabel}: ${incident.rejects}`}
-                onPress={() => onSelectIncident(incident.id)}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <View style={styles.rowTop}>
-                  <CategoryBadge categoryId={incident.category} />
-                  <Text style={styles.expiration}>{expiration}</Text>
-                </View>
-                <Text style={styles.rowTitle}>{title}</Text>
-                <View style={styles.rowMeta}>
-                  <View style={styles.metaChip}>
-                    <Ionicons
-                      name="thumbs-up-outline"
-                      size={14}
-                      color={colors.success}
-                      accessibilityElementsHidden
-                    />
-                    <Text style={styles.metaText}>{incident.confirms}</Text>
+              <View key={incident.id}>
+                {index > 0 ? <View style={styles.separator} /> : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${title}. ${expiration}. ${MOBILE_TEXTS.map.confirmsCountLabel}: ${incident.confirms}, ${MOBILE_TEXTS.map.rejectsCountLabel}: ${incident.rejects}`}
+                  onPress={() => onSelectIncident(incident.id)}
+                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                >
+                  <View style={styles.rowTop}>
+                    <View style={styles.categoryWrap}>
+                      <Ionicons
+                        name={iconName}
+                        size={17}
+                        color={category.color}
+                        accessibilityElementsHidden
+                      />
+                      <Text style={styles.categoryText} numberOfLines={1}>
+                        {category.label}
+                      </Text>
+                      {incident.line ? (
+                        <LineBadge
+                          line={incident.line}
+                          color={lineInfo?.color}
+                          mode={lineInfo?.mode}
+                          size="sm"
+                        />
+                      ) : null}
+                    </View>
+                    <Text style={styles.expiration}>{expiration}</Text>
                   </View>
-                  <View style={styles.metaChip}>
-                    <Ionicons
-                      name="thumbs-down-outline"
-                      size={14}
-                      color={colors.textSecondary}
-                      accessibilityElementsHidden
-                    />
-                    <Text style={styles.metaText}>{incident.rejects}</Text>
+
+                  <View style={styles.rowMeta}>
+                    <View style={styles.metaChip}>
+                      <Ionicons
+                        name="thumbs-up-outline"
+                        size={14}
+                        color={colors.textSecondary}
+                        accessibilityElementsHidden
+                      />
+                      <Text style={styles.metaText}>{incident.confirms}</Text>
+                    </View>
+                    <View style={styles.metaChip}>
+                      <Ionicons
+                        name="thumbs-down-outline"
+                        size={14}
+                        color={colors.textSecondary}
+                        accessibilityElementsHidden
+                      />
+                      <Text style={styles.metaText}>{incident.rejects}</Text>
+                    </View>
                   </View>
-                </View>
-              </Pressable>
+                </Pressable>
+              </View>
             );
           })}
         </ScrollView>
@@ -92,35 +130,35 @@ export function StopIncidentsSheet({
 const styles = StyleSheet.create({
   sheet: {
     backgroundColor: colors.background,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
     maxHeight: '52%',
-    gap: spacing.sm,
-    shadowColor: '#000000',
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: -2 },
-    elevation: 8,
+    ...elevation.fab,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
   },
   titleWrap: {
     flex: 1,
+    gap: 2,
   },
   subtitle: {
-    ...typography.label,
+    ...typography.caption,
     color: colors.textSecondary,
   },
   title: {
-    ...typography.subheading,
+    ...typography.heading,
     color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   closeButton: {
     minWidth: MIN_TOUCH_TARGET,
@@ -133,23 +171,29 @@ const styles = StyleSheet.create({
   emptyText: {
     ...typography.body,
     color: colors.textSecondary,
+    paddingHorizontal: SCREEN_PADDING,
     paddingVertical: spacing.md,
   },
   list: {
     flexGrow: 0,
   },
   listContent: {
-    gap: spacing.sm,
     paddingBottom: spacing.xs,
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderSubtle,
+    marginLeft: SCREEN_PADDING,
   },
   row: {
     minHeight: MIN_TOUCH_TARGET,
-    padding: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.surface,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.md,
+    backgroundColor: colors.background,
     gap: spacing.xs,
+  },
+  rowPressed: {
+    backgroundColor: colors.surface,
   },
   rowTop: {
     flexDirection: 'row',
@@ -157,14 +201,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  expiration: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    fontWeight: '600',
+  categoryWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flex: 1,
+    minWidth: 0,
   },
-  rowTitle: {
+  categoryText: {
     ...typography.bodyBold,
     color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  expiration: {
+    ...typography.timeCaption,
+    color: colors.textSecondary,
+    flexShrink: 0,
   },
   rowMeta: {
     flexDirection: 'row',
@@ -177,9 +229,8 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   metaText: {
-    ...typography.caption,
+    ...typography.timeCaption,
     color: colors.textSecondary,
-    fontWeight: '600',
   },
   pressed: {
     opacity: 0.78,

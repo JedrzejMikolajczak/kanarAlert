@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { CATEGORIES, MOBILE_TEXTS, type CategoryId } from '@kanaralert/shared';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { CATEGORIES, CATEGORIES_BY_ID, MOBILE_TEXTS, type CategoryId } from '@kanaralert/shared';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { getCategoryIconName } from './categoryMeta';
 import { hasActiveIncidentFilters, type IncidentFilterState } from './incidentFilters';
 
@@ -13,6 +14,7 @@ type IncidentFilterBarProps = {
   filters: IncidentFilterState;
   onToggleCategory: (categoryId: CategoryId) => void;
   onOpenLinePicker: () => void;
+  onClearLine: () => void;
   onClearFilters: () => void;
   incidentCount: number | null;
 };
@@ -23,10 +25,21 @@ export function IncidentFilterBar({
   filters,
   onToggleCategory,
   onOpenLinePicker,
+  onClearLine,
   onClearFilters,
   incidentCount,
 }: IncidentFilterBarProps) {
+  const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
+  const { fontScale, height: windowHeight } = useWindowDimensions();
+  const useSingleColumnCategories = fontScale >= 1.25;
+  const categoriesPanelMaxHeight = Math.max(220, Math.round(windowHeight * 0.42));
   const filtersActive = hasActiveIncidentFilters(filters);
+  const selectedCategoryCount = filters.categories.length;
+
+  const categoriesButtonLabel =
+    selectedCategoryCount > 0
+      ? `${MOBILE_TEXTS.map.filterCategoriesButton} (${selectedCategoryCount})`
+      : MOBILE_TEXTS.map.filterCategoriesButton;
 
   return (
     <View style={styles.container}>
@@ -47,13 +60,11 @@ export function IncidentFilterBar({
               pressed && styles.pressed,
             ]}
           >
-            <Ionicons
-              name={viewMode === 'map' ? 'map' : 'map-outline'}
-              size={18}
-              color={viewMode === 'map' ? colors.textOnPrimary : colors.textPrimary}
-              accessibilityElementsHidden
-            />
-            <Text style={[styles.segmentLabel, viewMode === 'map' && styles.segmentLabelActive]}>
+            <Text
+              maxFontSizeMultiplier={1.15}
+              numberOfLines={1}
+              style={[styles.segmentLabel, viewMode === 'map' && styles.segmentLabelActive]}
+            >
               {MOBILE_TEXTS.map.viewMap}
             </Text>
           </Pressable>
@@ -73,13 +84,11 @@ export function IncidentFilterBar({
               pressed && styles.pressed,
             ]}
           >
-            <Ionicons
-              name={viewMode === 'list' ? 'list' : 'list-outline'}
-              size={18}
-              color={viewMode === 'list' ? colors.textOnPrimary : colors.textPrimary}
-              accessibilityElementsHidden
-            />
-            <Text style={[styles.segmentLabel, viewMode === 'list' && styles.segmentLabelActive]}>
+            <Text
+              maxFontSizeMultiplier={1.15}
+              numberOfLines={1}
+              style={[styles.segmentLabel, viewMode === 'list' && styles.segmentLabelActive]}
+            >
               {incidentCount !== null
                 ? `${MOBILE_TEXTS.map.viewList} (${incidentCount})`
                 : MOBILE_TEXTS.map.viewList}
@@ -87,104 +96,228 @@ export function IncidentFilterBar({
           </Pressable>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            filters.line
-              ? `${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`
-              : MOBILE_TEXTS.map.filterAllLines
-          }
-          accessibilityState={{ selected: filters.line !== null }}
-          onPress={onOpenLinePicker}
-          style={({ pressed }) => [
-            styles.lineButton,
-            filters.line !== null && styles.lineButtonActive,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Ionicons
-            name="bus-outline"
-            size={16}
-            color={filters.line !== null ? colors.primary : colors.textSecondary}
-            accessibilityElementsHidden
-          />
-          <Text
-            numberOfLines={1}
-            style={[styles.lineButtonText, filters.line !== null && styles.lineButtonTextActive]}
+        <View style={styles.filtersGroup}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              filters.line
+                ? `${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`
+                : MOBILE_TEXTS.map.filterAllLines
+            }
+            accessibilityState={{ selected: filters.line !== null }}
+            onPress={onOpenLinePicker}
+            style={({ pressed }) => [
+              styles.filterButton,
+              filters.line !== null && styles.filterButtonActive,
+              pressed && styles.pressed,
+            ]}
           >
-            {filters.line
-              ? `${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`
-              : MOBILE_TEXTS.map.filterAllLines}
-          </Text>
-          <Ionicons
-            name="chevron-down"
-            size={16}
-            color={filters.line !== null ? colors.primary : colors.textSecondary}
-            accessibilityElementsHidden
-          />
-        </Pressable>
-      </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.categoriesScroll}
-        accessibilityLabel={MOBILE_TEXTS.map.filterCategoriesLabel}
-      >
-        {CATEGORIES.map((category) => {
-          const isSelected = filters.categories.includes(category.id);
-          const iconName = getCategoryIconName(category.id);
-          return (
-            <Pressable
-              key={category.id}
-              accessibilityRole="button"
-              accessibilityLabel={category.label}
-              accessibilityState={{ selected: isSelected }}
-              onPress={() => onToggleCategory(category.id)}
-              style={({ pressed }) => [
-                styles.categoryChip,
-                { borderColor: isSelected ? category.color : colors.border },
-                isSelected && { backgroundColor: category.color },
-                pressed && styles.pressed,
+            {filters.line !== null ? (
+              <Ionicons
+                name="bus-outline"
+                size={14}
+                color={colors.textOnPrimary}
+                accessibilityElementsHidden
+              />
+            ) : null}
+            <Text
+              maxFontSizeMultiplier={1.15}
+              numberOfLines={1}
+              style={[
+                styles.filterButtonText,
+                filters.line !== null && styles.filterButtonTextActive,
               ]}
             >
-              <View
-                style={[
-                  styles.categoryIconDot,
-                  { backgroundColor: isSelected ? colors.background : category.color },
-                ]}
+              {filters.line ?? MOBILE_TEXTS.map.filterLinePrefix}
+            </Text>
+            <Ionicons
+              name="chevron-down"
+              size={13}
+              color={filters.line !== null ? colors.textOnPrimary : colors.textSecondary}
+              accessibilityElementsHidden
+            />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={MOBILE_TEXTS.map.filterCategoriesLabel}
+            accessibilityState={{
+              expanded: isCategoriesOpen,
+              selected: selectedCategoryCount > 0,
+            }}
+            onPress={() => setIsCategoriesOpen((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.filterButton,
+              (selectedCategoryCount > 0 || isCategoriesOpen) && styles.filterButtonActive,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text
+              maxFontSizeMultiplier={1.15}
+              numberOfLines={1}
+              style={[
+                styles.filterButtonText,
+                (selectedCategoryCount > 0 || isCategoriesOpen) && styles.filterButtonTextActive,
+              ]}
+            >
+              {categoriesButtonLabel}
+            </Text>
+            <Ionicons
+              name={isCategoriesOpen ? 'chevron-up' : 'chevron-down'}
+              size={13}
+              color={
+                selectedCategoryCount > 0 || isCategoriesOpen
+                  ? colors.textOnPrimary
+                  : colors.textSecondary
+              }
+              accessibilityElementsHidden
+            />
+          </Pressable>
+        </View>
+      </View>
+
+      {isCategoriesOpen ? (
+        <View
+          style={[styles.categoriesPanel, { maxHeight: categoriesPanelMaxHeight }]}
+          accessibilityLabel={MOBILE_TEXTS.map.filterCategoriesLabel}
+        >
+          <ScrollView
+            showsVerticalScrollIndicator
+            persistentScrollbar
+            indicatorStyle="black"
+            contentContainerStyle={styles.categoriesScrollContent}
+          >
+            <View style={styles.categoriesGrid}>
+              {CATEGORIES.map((category) => {
+                const isSelected = filters.categories.includes(category.id);
+                const iconName = getCategoryIconName(category.id);
+                return (
+                  <Pressable
+                    key={category.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={category.label}
+                    accessibilityState={{ selected: isSelected }}
+                    onPress={() => onToggleCategory(category.id)}
+                    style={({ pressed }) => [
+                      styles.categoryOption,
+                      useSingleColumnCategories && styles.categoryOptionSingleColumn,
+                      isSelected && styles.categoryOptionSelected,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Ionicons
+                      name={iconName}
+                      size={18}
+                      color={category.color}
+                      accessibilityElementsHidden
+                    />
+                    <Text
+                      style={[
+                        styles.categoryOptionLabel,
+                        isSelected && styles.categoryOptionLabelSelected,
+                      ]}
+                    >
+                      {category.label}
+                    </Text>
+                    {isSelected ? (
+                      <Ionicons
+                        name="checkmark"
+                        size={16}
+                        color={colors.textPrimary}
+                        accessibilityElementsHidden
+                      />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {filtersActive ? (
+              <View style={styles.panelFooter}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={MOBILE_TEXTS.map.filterClear}
+                  onPress={onClearFilters}
+                  style={({ pressed }) => [styles.clearPanelButton, pressed && styles.pressed]}
+                >
+                  <Text maxFontSizeMultiplier={1.3} style={styles.clearPanelButtonText}>
+                    {MOBILE_TEXTS.map.filterClear}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </ScrollView>
+        </View>
+      ) : filtersActive ? (
+        <View style={styles.activeStripRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.activeChipsScroll}
+            contentContainerStyle={styles.activeStrip}
+          >
+            {filters.line ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`}
+                onPress={onClearLine}
+                style={({ pressed }) => [styles.activeChip, pressed && styles.pressed]}
               >
+                <Text maxFontSizeMultiplier={1.25} style={styles.activeChipText}>
+                  {`${MOBILE_TEXTS.map.filterLinePrefix} ${filters.line}`}
+                </Text>
                 <Ionicons
-                  name={iconName}
-                  size={14}
-                  color={isSelected ? category.color : colors.textOnDark}
+                  name="close"
+                  size={15}
+                  color={colors.textSecondary}
                   accessibilityElementsHidden
                 />
-              </View>
-              <Text style={[styles.categoryLabel, isSelected && styles.categoryLabelSelected]}>
-                {category.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+              </Pressable>
+            ) : null}
 
-        {filtersActive && (
+            {filters.categories.map((categoryId) => {
+              const category = CATEGORIES_BY_ID[categoryId];
+              const iconName = getCategoryIconName(categoryId);
+              return (
+                <Pressable
+                  key={categoryId}
+                  accessibilityRole="button"
+                  accessibilityLabel={category.label}
+                  onPress={() => onToggleCategory(categoryId)}
+                  style={({ pressed }) => [styles.activeChip, pressed && styles.pressed]}
+                >
+                  <Ionicons
+                    name={iconName}
+                    size={15}
+                    color={category.color}
+                    accessibilityElementsHidden
+                  />
+                  <Text maxFontSizeMultiplier={1.25} style={styles.activeChipText}>
+                    {category.label}
+                  </Text>
+                  <Ionicons
+                    name="close"
+                    size={15}
+                    color={colors.textSecondary}
+                    accessibilityElementsHidden
+                  />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={MOBILE_TEXTS.map.filterClear}
             onPress={onClearFilters}
-            style={({ pressed }) => [styles.clearChip, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.clearInlineButton, pressed && styles.pressed]}
           >
-            <Ionicons
-              name="close-circle-outline"
-              size={16}
-              color={colors.textPrimary}
-              accessibilityElementsHidden
-            />
-            <Text style={styles.clearChipText}>{MOBILE_TEXTS.map.filterClear}</Text>
+            <Text maxFontSizeMultiplier={1.25} numberOfLines={1} style={styles.clearInlineText}>
+              {MOBILE_TEXTS.map.filterClearShort}
+            </Text>
           </Pressable>
-        )}
-      </ScrollView>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -192,116 +325,184 @@ export function IncidentFilterBar({
 const styles = StyleSheet.create({
   container: {
     backgroundColor: colors.background,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderSubtle,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs + 2,
   },
   segmented: {
     flexDirection: 'row',
     backgroundColor: colors.surfaceMuted,
     borderRadius: radii.md,
     padding: 2,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    flexShrink: 0,
   },
   segmentButton: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.xs,
-    minHeight: MIN_TOUCH_TARGET - 4,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.sm,
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.sm + 1,
   },
   segmentButtonActive: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.background,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   segmentLabel: {
     ...typography.caption,
     fontWeight: '600',
-    color: colors.textPrimary,
+    color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   segmentLabelActive: {
-    color: colors.textOnPrimary,
+    color: colors.textPrimary,
+    fontWeight: '700',
   },
-  lineButton: {
+  filtersGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    flexShrink: 0,
+  },
+  filterButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    minWidth: MIN_TOUCH_TARGET,
     minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
     borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
-    maxWidth: 170,
+    backgroundColor: colors.background,
   },
-  lineButtonActive: {
+  filterButtonActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
+  },
+  filterButtonText: {
+    ...typography.caption,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  filterButtonTextActive: {
+    color: colors.textOnPrimary,
+  },
+  categoriesPanel: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderSubtle,
+    backgroundColor: colors.background,
+  },
+  categoriesScrollContent: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
+  },
+  categoriesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  categoryOption: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surface,
+  },
+  categoryOptionSingleColumn: {
+    flexBasis: '100%',
+  },
+  categoryOptionSelected: {
     borderColor: colors.primary,
     backgroundColor: colors.primarySoft,
   },
-  lineButtonText: {
+  categoryOptionLabel: {
     ...typography.caption,
-    fontWeight: '600',
+    fontWeight: '500',
     color: colors.textPrimary,
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
   },
-  lineButtonTextActive: {
-    color: colors.primary,
+  categoryOptionLabelSelected: {
+    fontWeight: '700',
   },
-  categoriesScroll: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm,
-    alignItems: 'center',
-  },
-  categoryChip: {
+  panelFooter: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
+    justifyContent: 'flex-end',
+  },
+  clearPanelButton: {
     minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: spacing.md,
-    borderRadius: radii.full,
-    borderWidth: 1.5,
-    backgroundColor: colors.background,
-  },
-  categoryIconDot: {
-    width: 24,
-    height: 24,
-    borderRadius: radii.full,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: radii.md,
   },
-  categoryLabel: {
+  clearPanelButtonText: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  activeStripRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingBottom: spacing.xs,
+  },
+  activeChipsScroll: {
+    flex: 1,
+  },
+  activeStrip: {
+    paddingLeft: SCREEN_PADDING,
+    paddingRight: spacing.sm,
+    gap: spacing.xs,
+    alignItems: 'center',
+  },
+  activeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm + 2,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  activeChipText: {
     ...typography.caption,
     fontWeight: '600',
     color: colors.textPrimary,
   },
-  categoryLabelSelected: {
-    color: colors.textOnDark,
-  },
-  clearChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
+  clearInlineButton: {
     minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: SCREEN_PADDING,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
-  clearChipText: {
+  clearInlineText: {
     ...typography.caption,
-    fontWeight: '600',
+    fontWeight: '700',
     color: colors.textPrimary,
   },
   pressed: {

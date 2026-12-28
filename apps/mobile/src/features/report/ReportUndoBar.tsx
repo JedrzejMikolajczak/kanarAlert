@@ -1,8 +1,23 @@
 import type { ReactNode } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type Incident } from '@kanaralert/shared';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import {
+  colors,
+  elevation,
+  MIN_TOUCH_TARGET,
+  radii,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
 import { formatIncidentTitle } from '../incidents/categoryMeta';
 import type { ReportBannerState } from './reportSubmitController';
 
@@ -25,6 +40,9 @@ export function ReportUndoBar({
   onRetryReport,
   ticketReminderSlot,
 }: ReportUndoBarProps) {
+  const { fontScale } = useWindowDimensions();
+  const stackActionsBelow = fontScale >= 1.3;
+
   if (banner.kind === 'idle') {
     return null;
   }
@@ -40,10 +58,51 @@ export function ReportUndoBar({
           : ticketReminderSlot
         : null;
 
+    const actions = (
+      <View style={[styles.actionsRow, stackActionsBelow && styles.actionsRowStacked]}>
+        {banner.canRetryUndo ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              banner.isUndoing
+                ? MOBILE_TEXTS.report.undoingLabel
+                : `${MOBILE_TEXTS.report.undoButton} (${remainingSec} s)`
+            }
+            accessibilityState={{ busy: banner.isUndoing, disabled: banner.isUndoing }}
+            disabled={banner.isUndoing}
+            onPress={onUndo}
+            style={({ pressed }) => [
+              styles.undoButton,
+              stackActionsBelow && styles.undoButtonStacked,
+              banner.isUndoing && styles.buttonDisabled,
+              pressed && !banner.isUndoing && styles.pressed,
+            ]}
+          >
+            {banner.isUndoing ? (
+              <ActivityIndicator size="small" color={colors.textPrimary} />
+            ) : (
+              <Text maxFontSizeMultiplier={1.35} style={styles.undoButtonText}>
+                {MOBILE_TEXTS.report.undoButton} ({remainingSec} s)
+              </Text>
+            )}
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={MOBILE_TEXTS.report.dismissBarLabel}
+          onPress={onDismiss}
+          style={({ pressed }) => [styles.dismissButton, pressed && styles.pressed]}
+        >
+          <Ionicons name="close" size={20} color={colors.textOnDark} />
+        </Pressable>
+      </View>
+    );
+
     return (
       <View style={styles.confirmedBar} accessibilityRole="alert" accessibilityLiveRegion="polite">
-        <View style={styles.topRow}>
-          <View style={styles.messageWrap}>
+        <View style={[styles.topRow, stackActionsBelow && styles.topRowStacked]}>
+          <View style={[styles.messageWrap, !stackActionsBelow && styles.messageWrapFlex]}>
             <Text style={styles.confirmedTitle}>
               {MOBILE_TEXTS.report.reportedPrefix} {title}
             </Text>
@@ -54,41 +113,7 @@ export function ReportUndoBar({
             ) : null}
           </View>
 
-          {banner.canRetryUndo ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                banner.isUndoing
-                  ? MOBILE_TEXTS.report.undoingLabel
-                  : `${MOBILE_TEXTS.report.undoButton} (${remainingSec} s)`
-              }
-              accessibilityState={{ busy: banner.isUndoing, disabled: banner.isUndoing }}
-              disabled={banner.isUndoing}
-              onPress={onUndo}
-              style={({ pressed }) => [
-                styles.undoButton,
-                banner.isUndoing && styles.buttonDisabled,
-                pressed && !banner.isUndoing && styles.pressed,
-              ]}
-            >
-              {banner.isUndoing ? (
-                <ActivityIndicator size="small" color={colors.textPrimary} />
-              ) : (
-                <Text style={styles.undoButtonText}>
-                  {MOBILE_TEXTS.report.undoButton} ({remainingSec} s)
-                </Text>
-              )}
-            </Pressable>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={MOBILE_TEXTS.report.dismissBarLabel}
-            onPress={onDismiss}
-            style={({ pressed }) => [styles.dismissButton, pressed && styles.pressed]}
-          >
-            <Ionicons name="close" size={20} color={colors.textOnDark} />
-          </Pressable>
+          {actions}
         </View>
 
         {/* T20: miejsce na przypomnienie o ważnym bilecie po zgłoszeniu kontroli */}
@@ -173,18 +198,12 @@ export function ReportUndoBar({
 
 const styles = StyleSheet.create({
   confirmedBar: {
-    marginHorizontal: spacing.md,
+    marginHorizontal: SCREEN_PADDING,
     marginBottom: spacing.sm,
-    paddingVertical: spacing.sm,
-    paddingLeft: spacing.md,
-    paddingRight: spacing.xs,
+    padding: spacing.md,
     borderRadius: radii.md,
     backgroundColor: colors.offlineBg,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    elevation: 6,
+    ...elevation.fab,
     gap: spacing.sm,
   },
   topRow: {
@@ -192,20 +211,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
+  topRowStacked: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
   messageWrap: {
-    flex: 1,
-    flexShrink: 1,
+    minWidth: 0,
     gap: 2,
   },
+  messageWrapFlex: {
+    flex: 1,
+  },
   confirmedTitle: {
-    ...typography.caption,
+    ...typography.bodyBold,
     color: colors.textOnDark,
-    fontWeight: '600',
   },
   undoErrorText: {
     ...typography.caption,
     color: colors.warningBorder,
     fontWeight: '600',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 0,
+  },
+  actionsRowStacked: {
+    justifyContent: 'space-between',
+    marginTop: spacing.xs,
   },
   undoButton: {
     minHeight: MIN_TOUCH_TARGET,
@@ -215,10 +249,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  undoButtonStacked: {
+    flex: 1,
+  },
   undoButtonText: {
-    ...typography.caption,
+    ...typography.bodyBold,
     color: colors.textPrimary,
-    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   buttonDisabled: {
     opacity: 0.7,
@@ -229,16 +266,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.sm,
+    marginRight: -spacing.xs,
   },
   ticketReminderWrap: {
-    paddingRight: spacing.sm,
-    paddingBottom: spacing.xs,
+    marginTop: 2,
   },
   withdrawnBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginHorizontal: spacing.md,
+    marginHorizontal: SCREEN_PADDING,
     marginBottom: spacing.sm,
     paddingVertical: spacing.xs,
     paddingLeft: spacing.md,
@@ -255,7 +292,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   warningBar: {
-    marginHorizontal: spacing.md,
+    marginHorizontal: SCREEN_PADDING,
     marginBottom: spacing.sm,
     paddingVertical: spacing.sm,
     paddingLeft: spacing.md,
@@ -290,7 +327,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginHorizontal: spacing.md,
+    marginHorizontal: SCREEN_PADDING,
     marginBottom: spacing.sm,
     paddingVertical: spacing.xs,
     paddingLeft: spacing.md,

@@ -1,13 +1,26 @@
 import { Ionicons } from '@expo/vector-icons';
-import { MOBILE_TEXTS, type Incident } from '@kanaralert/shared';
+import {
+  CATEGORIES_BY_ID,
+  MOBILE_TEXTS,
+  type Incident,
+  type LineSummary,
+} from '@kanaralert/shared';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { CategoryBadge, EmptyState } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
-import { formatIncidentTitle } from './categoryMeta';
+import { EmptyState, LineBadge } from '../../components';
+import {
+  colors,
+  MIN_TOUCH_TARGET,
+  REPORT_FAB_CLEARANCE,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
+import { formatIncidentTitle, getCategoryIconName } from './categoryMeta';
 import { formatExpirationLabel } from './expiration';
 
 type IncidentsListViewProps = {
   incidents: Incident[];
+  linesMap?: ReadonlyMap<string, LineSummary>;
   selectedIncidentId: string | null;
   onSelectIncident: (incidentId: string) => void;
   clockTickMs: number;
@@ -19,6 +32,7 @@ type IncidentsListViewProps = {
 
 export function IncidentsListView({
   incidents,
+  linesMap,
   selectedIncidentId,
   onSelectIncident,
   clockTickMs,
@@ -39,17 +53,9 @@ export function IncidentsListView({
               ? MOBILE_TEXTS.map.emptyFilteredDescription
               : MOBILE_TEXTS.map.emptyAllDescription
           }
+          actionLabel={filtersActive ? MOBILE_TEXTS.map.filterClear : undefined}
+          onAction={filtersActive ? onClearFilters : undefined}
         />
-        {filtersActive && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={MOBILE_TEXTS.map.filterClear}
-            onPress={onClearFilters}
-            style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.clearButtonText}>{MOBILE_TEXTS.map.filterClear}</Text>
-          </Pressable>
-        )}
       </View>
     );
   }
@@ -61,7 +67,11 @@ export function IncidentsListView({
       refreshing={isRefreshing}
       onRefresh={onRefresh}
       contentContainerStyle={styles.listContent}
+      ItemSeparatorComponent={() => <View style={styles.separator} />}
       renderItem={({ item }) => {
+        const category = CATEGORIES_BY_ID[item.category];
+        const iconName = getCategoryIconName(item.category);
+        const lineInfo = item.line ? linesMap?.get(item.line) : undefined;
         const title = formatIncidentTitle(item);
         const expiration = formatExpirationLabel(item.expiresAt, clockTickMs);
         const isSelected = item.id === selectedIncidentId;
@@ -73,24 +83,46 @@ export function IncidentsListView({
             accessibilityLabel={`${title}. ${expiration}. ${MOBILE_TEXTS.map.confirmsCountLabel}: ${item.confirms}, ${MOBILE_TEXTS.map.rejectsCountLabel}: ${item.rejects}`}
             onPress={() => onSelectIncident(item.id)}
             style={({ pressed }) => [
-              styles.card,
-              isSelected && styles.cardSelected,
-              pressed && styles.pressed,
+              styles.row,
+              isSelected && styles.rowSelected,
+              pressed && styles.rowPressed,
             ]}
           >
-            <View style={styles.cardTopRow}>
-              <CategoryBadge categoryId={item.category} />
+            <View style={styles.rowTop}>
+              <View style={styles.categoryWrap}>
+                <Ionicons
+                  name={iconName}
+                  size={17}
+                  color={category.color}
+                  accessibilityElementsHidden
+                />
+                <Text style={styles.categoryText} numberOfLines={1}>
+                  {category.label}
+                </Text>
+              </View>
               <Text style={styles.expirationText}>{expiration}</Text>
             </View>
 
-            <Text style={styles.titleText}>{title}</Text>
+            <View style={styles.placeRow}>
+              {item.line ? (
+                <LineBadge
+                  line={item.line}
+                  color={lineInfo?.color}
+                  mode={lineInfo?.mode}
+                  size="sm"
+                />
+              ) : null}
+              <Text style={styles.stopText} numberOfLines={2}>
+                {item.stopName}
+              </Text>
+            </View>
 
             <View style={styles.metaRow}>
               <View style={styles.votePill}>
                 <Ionicons
                   name="thumbs-up-outline"
                   size={14}
-                  color={colors.success}
+                  color={colors.textSecondary}
                   accessibilityElementsHidden
                 />
                 <Text style={styles.metaText}>{item.confirms}</Text>
@@ -105,7 +137,9 @@ export function IncidentsListView({
                 <Text style={styles.metaText}>{item.rejects}</Text>
               </View>
               {item.isMine && (
-                <Text style={styles.mineBadge}>{MOBILE_TEXTS.map.ownIncidentNote}</Text>
+                <Text style={styles.mineBadge} numberOfLines={1}>
+                  {MOBILE_TEXTS.map.ownIncidentNote}
+                </Text>
               )}
             </View>
           </Pressable>
@@ -117,63 +151,70 @@ export function IncidentsListView({
 
 const styles = StyleSheet.create({
   listContent: {
-    padding: spacing.md,
-    gap: spacing.sm,
-    paddingBottom: 88,
+    paddingBottom: REPORT_FAB_CLEARANCE,
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderSubtle,
+    marginLeft: SCREEN_PADDING,
   },
   emptyContainer: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: spacing.lg,
+    paddingBottom: REPORT_FAB_CLEARANCE,
   },
-  clearButton: {
-    marginTop: spacing.md,
-    minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radii.md,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clearButtonText: {
-    ...typography.bodyBold,
-    color: colors.textOnPrimary,
-  },
-  card: {
+  row: {
     minHeight: MIN_TOUCH_TARGET,
     backgroundColor: colors.background,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    padding: spacing.md,
-    gap: spacing.xs,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.md,
+    gap: spacing.xs + 2,
   },
-  cardSelected: {
-    borderColor: colors.primary,
+  rowSelected: {
     backgroundColor: colors.primarySoft,
   },
-  cardTopRow: {
+  rowPressed: {
+    backgroundColor: colors.surface,
+  },
+  rowTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  expirationText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    fontWeight: '600',
+  categoryWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    flex: 1,
+    minWidth: 0,
   },
-  titleText: {
+  categoryText: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  expirationText: {
+    ...typography.timeCaption,
+    color: colors.textSecondary,
+    flexShrink: 0,
+  },
+  placeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  stopText: {
     ...typography.bodyBold,
     color: colors.textPrimary,
+    flex: 1,
+    minWidth: 0,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: spacing.md,
-    marginTop: spacing.xs,
   },
   votePill: {
     flexDirection: 'row',
@@ -181,16 +222,12 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   metaText: {
-    ...typography.caption,
+    ...typography.timeCaption,
     color: colors.textSecondary,
-    fontWeight: '600',
   },
   mineBadge: {
     ...typography.caption,
-    color: colors.textSecondary,
+    color: colors.textMuted,
     flexShrink: 1,
-  },
-  pressed: {
-    opacity: 0.78,
   },
 });

@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type LineSummary, type StopGroup } from '@kanaralert/shared';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LineBadge } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import type { SuggestedLineOption } from './reportDraft';
 
 export type ReportLinePickerViewProps = {
@@ -85,9 +85,8 @@ export function ReportLinePickerView({
           onPress={() => onSelect(null)}
           style={({ pressed }) => [
             styles.optionRow,
-            styles.noLineRow,
             selectedLine === null && styles.optionSelected,
-            pressed && styles.pressed,
+            pressed && styles.rowPressed,
           ]}
         >
           <Text style={styles.noLineText}>{MOBILE_TEXTS.report.noLineOptionTitle}</Text>
@@ -117,7 +116,7 @@ export function ReportLinePickerView({
                   style={({ pressed }) => [
                     styles.optionRow,
                     isSelected && styles.optionSelected,
-                    pressed && styles.pressed,
+                    pressed && styles.rowPressed,
                   ]}
                 >
                   <View style={styles.lineLeft}>
@@ -166,7 +165,7 @@ export function ReportLinePickerView({
                   style={({ pressed }) => [
                     styles.optionRow,
                     isSelected && styles.optionSelected,
-                    pressed && styles.pressed,
+                    pressed && styles.rowPressed,
                   ]}
                 >
                   <View style={styles.lineLeft}>
@@ -193,7 +192,6 @@ export function ReportLinePickerView({
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     minHeight: 280,
     maxHeight: 460,
@@ -202,11 +200,13 @@ const styles = StyleSheet.create({
   stopSubtitle: {
     ...typography.caption,
     color: colors.textSecondary,
+    paddingHorizontal: SCREEN_PADDING,
   },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    marginHorizontal: SCREEN_PADDING,
     paddingHorizontal: spacing.md,
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: radii.md,
@@ -222,36 +222,33 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: spacing.md,
-    gap: spacing.md,
   },
   section: {
-    gap: spacing.xs,
+    marginTop: spacing.md,
   },
   sectionTitle: {
     ...typography.label,
-    color: colors.textSecondary,
-    textTransform: 'uppercase',
-    marginBottom: spacing.xs,
+    color: colors.textMuted,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: spacing.xs,
   },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
     paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
     backgroundColor: colors.background,
     gap: spacing.sm,
   },
-  noLineRow: {
-    backgroundColor: colors.surface,
-  },
   optionSelected: {
     backgroundColor: colors.primarySoft,
-    borderColor: colors.primary,
+  },
+  rowPressed: {
+    backgroundColor: colors.surface,
   },
   noLineText: {
     ...typography.bodyBold,
@@ -278,9 +275,7 @@ const styles = StyleSheet.create({
   emptyText: {
     ...typography.body,
     color: colors.textSecondary,
+    paddingHorizontal: SCREEN_PADDING,
     paddingVertical: spacing.md,
-  },
-  pressed: {
-    opacity: 0.78,
   },
 });

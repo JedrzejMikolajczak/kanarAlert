@@ -3,7 +3,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type LineSummary } from '@kanaralert/shared';
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { LineBadge } from '../../components';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 
 type LinePickerModalProps = {
   visible: boolean;
@@ -12,18 +13,6 @@ type LinePickerModalProps = {
   onSelect: (line: string | null) => void;
   onClose: () => void;
 };
-
-function isLightHexColor(hex: string): boolean {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) {
-    return false;
-  }
-  const r = Number.parseInt(clean.slice(0, 2), 16);
-  const g = Number.parseInt(clean.slice(2, 4), 16);
-  const b = Number.parseInt(clean.slice(4, 6), 16);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.7;
-}
 
 export function LinePickerModal({
   visible,
@@ -95,7 +84,7 @@ export function LinePickerModal({
           style={({ pressed }) => [
             styles.allOption,
             selectedLine === null && styles.optionSelected,
-            pressed && styles.pressed,
+            pressed && styles.rowPressed,
           ]}
         >
           <Text style={styles.allOptionText}>{MOBILE_TEXTS.map.filterAllLines}</Text>
@@ -114,6 +103,7 @@ export function LinePickerModal({
           keyExtractor={(item) => item.line}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.listContent}
+          ItemSeparatorComponent={() => <View style={styles.separator} />}
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <Text style={styles.emptyText}>{MOBILE_TEXTS.map.filterLineEmpty}</Text>
@@ -121,7 +111,6 @@ export function LinePickerModal({
           }
           renderItem={({ item }) => {
             const isSelected = selectedLine === item.line;
-            const light = isLightHexColor(item.color);
             const modeLabel =
               item.mode === 'tram' ? MOBILE_TEXTS.map.tramLabel : MOBILE_TEXTS.map.busLabel;
 
@@ -134,28 +123,11 @@ export function LinePickerModal({
                 style={({ pressed }) => [
                   styles.lineRow,
                   isSelected && styles.optionSelected,
-                  pressed && styles.pressed,
+                  pressed && styles.rowPressed,
                 ]}
               >
                 <View style={styles.lineRowLeft}>
-                  <View
-                    style={[
-                      styles.lineBadge,
-                      {
-                        backgroundColor: item.color,
-                        borderColor: light ? colors.border : item.color,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.lineBadgeText,
-                        { color: light ? colors.textPrimary : colors.textOnDark },
-                      ]}
-                    >
-                      {item.line}
-                    </Text>
-                  </View>
+                  <LineBadge line={item.line} color={item.color} mode={item.mode} size="md" />
                   <Text style={styles.modeText}>{modeLabel}</Text>
                 </View>
                 {isSelected && (
@@ -184,9 +156,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderSubtle,
   },
   title: {
@@ -199,12 +171,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.md,
+    marginRight: -spacing.sm,
   },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    margin: spacing.lg,
+    marginHorizontal: SCREEN_PADDING,
+    marginTop: spacing.md,
     marginBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     minHeight: MIN_TOUCH_TARGET,
@@ -223,52 +197,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
     minHeight: MIN_TOUCH_TARGET,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
+    backgroundColor: colors.background,
   },
   allOptionText: {
     ...typography.bodyBold,
     color: colors.textPrimary,
   },
   listContent: {
-    paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xl,
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderSubtle,
+    marginLeft: SCREEN_PADDING,
   },
   lineRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    minHeight: MIN_TOUCH_TARGET,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
+    paddingHorizontal: SCREEN_PADDING,
+    minHeight: MIN_TOUCH_TARGET + 4,
+    backgroundColor: colors.background,
   },
   optionSelected: {
     backgroundColor: colors.primarySoft,
-    borderColor: colors.primary,
+  },
+  rowPressed: {
+    backgroundColor: colors.surface,
   },
   lineRowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-  },
-  lineBadge: {
-    minWidth: 48,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lineBadgeText: {
-    ...typography.bodyBold,
   },
   modeText: {
     ...typography.body,

@@ -204,8 +204,6 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...typography.label,
     color: colors.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
   },
   locationBadgeText: {
     ...typography.label,

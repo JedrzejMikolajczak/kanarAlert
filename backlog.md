@@ -749,7 +749,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
 | T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | DONE | Gemini / Claude |
 | T27 | Wygląd: panel moderatora | T21 | DONE | Gemini / Claude |
-| T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | TODO | |
+| T28 | Wygląd: Mapa, Zgłoś, Konto | T26 | DONE | Gemini / Claude |
 | T29 | Demo jednym poleceniem | T22, T23 | TODO | |
 | T30 | Planuj: świeże położenie i godziny | T26 | TODO | |
 | T31 | Mapa i Zgłoś: aktualny przystanek | T28 | TODO | |
@@ -952,3 +952,9 @@ Zrobione: Nowy wygląd z sekcji 6 w motywie (neutralne szarości, `#17191C`, ż�
 Sprawdzone: reviewer: `npm ci && npm run check` (350/350); na iPhonie 17e z własnym API i Metro na tymczasowych portach: formularz Planuj i 3,5 połączenia przy zwykłej czcionce, formularz i 2 połączenia przy `accessibility-large` („Os. Sobieskiego” w całości), lista przystanków, pasek „Cofnij” (biały przycisk odcięty od ciemnego paska); brak starego niebieskiego w kodzie aplikacji; obejrzane zrzuty Gemini przed i po (tablica odjazdów, szczegóły, błąd, offline).
 Odstępstwa od planu: Poza polem „Pliki” zmieniono `features/report/ReportOverlay.tsx` (kolory i stałe przycisku „Zgłoś”) i `features/report/ReportUndoBar.tsx` (kontrast „Cofnij”).
 Następny agent musi wiedzieć: T28: przy `accessibility-large` pasek „Zgłoszono” łamie tytuł w środku słów („Zgłoszo/no”, „Politech/nika”) i zajmuje większość ekranu, bo przyciski stoją obok tekstu. Tablica odjazdów przy tej czcionce mieści ok. 3 wiersze. Zrzut `after-large-plan-results.png` w raporcie Gemini pochodzi sprzed poprawki pola.
+
+### 2026-12-28 · T28 · Gemini, review: Claude
+Zrobione: Wygląd Mapy, karty, listy i arkusza przystanku, arkusza „Zgłoś”, paska „Cofnij”, przypomnienia o bilecie, Konta, logowania, rejestracji i dokumentów; filtry kategorii w rozwijanym panelu z chipami wybranych; pola dotyku min. 48 px (runda 4: chipy filtra, „Mapa”/„Lista”, chipy innych zgłoszeń w karcie).
+Sprawdzone: `npm ci && npm run check` → 350/350; symulator iPhone 17e, mocki (reviewer, runda 4): Mapa, Konto, logowanie, rejestracja, regulamin, arkusz „Zgłoś” z 6 kafelkami bez przewijania, Mapa z 3 filtrami przy large i accessibility-large (stany wymuszone tymczasowo w kodzie i cofnięte); karta, lista, arkusz przystanku i pasek „Cofnij” na zrzutach „after” od Gemini, szczegóły podróży na zrzutach z rundy 3; 2 dotknięcia potwierdzone przeglądem kodu. Na fizycznym telefonie nie sprawdzano.
+Odstępstwa od planu: poza listą plików zmienione `planner/JourneyDetailsScreenView.tsx` (przypomnienie o bilecie widoczne po „Rozpocznij podróż”), `departures/DeparturesScreenView.tsx` (bez wersalików w nagłówku sekcji) i `packages/shared/src/texts.ts` (dwie etykiety filtrów); przy włączonych filtrach pod rzędem filtrów pojawia się drugi rząd z chipami; usunięte placeholdery pól hasła.
+Następny agent musi wiedzieć: wartości `minHeight` w features/{incidents,report,auth,ticket} dla elementów dotykowych nie schodzą poniżej `MIN_TOUCH_TARGET`; pinezki na Androidzie, gesty i VoiceOver do sprawdzenia na urządzeniach w T24.

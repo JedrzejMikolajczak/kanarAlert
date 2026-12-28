@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { CATEGORIES_BY_ID, MOBILE_TEXTS, type Incident, type LatLon } from '@kanaralert/shared';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, type Region } from 'react-native-maps';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, elevation, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
 import { formatIncidentTitle, getCategoryIconName } from './categoryMeta';
 import { DEFAULT_MAP_DELTA, FOCUSED_MAP_DELTA, POZNAN_CENTER } from './constants';
 import { groupIncidentsForMap, type GroupMapMarker, type SingleMapMarker } from './markerSpread';
@@ -63,14 +63,14 @@ const SingleIncidentPin = memo(function SingleIncidentPin({
         >
           <Ionicons
             name={iconName}
-            size={isSelected ? 18 : 16}
+            size={isSelected ? 17 : 15}
             color={colors.textOnDark}
             accessibilityElementsHidden
           />
         </View>
         {incident.line !== null && (
-          <View style={styles.linePill}>
-            <Text style={styles.linePillText} numberOfLines={1}>
+          <View style={[styles.linePill, isSelected && styles.linePillSelected]}>
+            <Text style={styles.linePillText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {incident.line}
             </Text>
           </View>
@@ -91,7 +91,7 @@ const GroupIncidentPin = memo(function GroupIncidentPin({
   isSelected,
   onPress,
 }: GroupIncidentPinProps) {
-  const label = `${marker.stopName} – ${marker.count} ${MOBILE_TEXTS.map.groupMarkerCountSuffix}`;
+  const label = `${marker.stopName} - ${marker.count} ${MOBILE_TEXTS.map.groupMarkerCountSuffix}`;
   const previewCategories = useMemo(() => {
     const seen = new Set<string>();
     const colorsList: string[] = [];
@@ -100,7 +100,7 @@ const GroupIncidentPin = memo(function GroupIncidentPin({
         seen.add(item.category);
         colorsList.push(CATEGORIES_BY_ID[item.category].color);
       }
-      if (colorsList.length >= 3) {
+      if (colorsList.length >= 4) {
         break;
       }
     }
@@ -137,13 +137,29 @@ const GroupIncidentPin = memo(function GroupIncidentPin({
         accessibilityLabel={label}
         style={[styles.pinWrapper, isSelected && styles.pinWrapperSelected]}
       >
-        <View style={[styles.groupCircle, isSelected && styles.groupCircleSelected]}>
-          <Text style={styles.groupCountText}>{marker.count}</Text>
-        </View>
-        <View style={styles.groupDotsRow}>
-          {previewCategories.map((colorHex) => (
-            <View key={colorHex} style={[styles.groupCategoryDot, { backgroundColor: colorHex }]} />
-          ))}
+        <View style={[styles.groupBadge, isSelected && styles.groupBadgeSelected]}>
+          <View style={styles.groupCountRow}>
+            <Ionicons
+              name="layers-outline"
+              size={12}
+              color={isSelected ? colors.textOnPrimary : colors.textSecondary}
+              accessibilityElementsHidden
+            />
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={[styles.groupCountText, isSelected && styles.groupCountTextSelected]}
+            >
+              {marker.count}
+            </Text>
+          </View>
+          <View style={styles.groupBarsRow}>
+            {previewCategories.map((colorHex) => (
+              <View
+                key={colorHex}
+                style={[styles.groupCategoryBar, { backgroundColor: colorHex }]}
+              />
+            ))}
+          </View>
         </View>
       </View>
     </Marker>
@@ -177,7 +193,7 @@ export function IncidentsMapView({
 }: IncidentsMapViewProps) {
   const mapRef = useRef<MapView | null>(null);
 
-  // Stały initialRegion — mapa nigdy nie przesuwa się sama podczas pollingu co 5 s.
+  // Stały initialRegion - mapa nigdy nie przesuwa się sama podczas pollingu co 5 s.
   const initialRegionRef = useRef<Region>({
     latitude: userCoords?.lat ?? POZNAN_CENTER.lat,
     longitude: userCoords?.lon ?? POZNAN_CENTER.lon,
@@ -296,86 +312,86 @@ const styles = StyleSheet.create({
     padding: 2,
   },
   pinWrapperSelected: {
-    transform: [{ scale: 1.12 }],
+    transform: [{ scale: 1.1 }],
   },
   pinCircle: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: radii.full,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: colors.background,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 4,
+    ...elevation.fab,
   },
   pinCircleSelected: {
-    width: 38,
-    height: 38,
-    borderWidth: 3,
+    width: 36,
+    height: 36,
+    borderWidth: 2.5,
     borderColor: colors.textPrimary,
   },
-  groupCircle: {
+  groupBadge: {
     minWidth: 38,
-    height: 38,
-    paddingHorizontal: 8,
-    borderRadius: radii.full,
-    backgroundColor: colors.primary,
+    paddingHorizontal: 7,
+    paddingTop: 4,
+    paddingBottom: 4,
+    borderRadius: radii.sm,
+    backgroundColor: colors.background,
+    borderWidth: 2,
+    borderColor: colors.textPrimary,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2.5,
+    gap: 3,
+    ...elevation.fab,
+  },
+  groupBadgeSelected: {
+    backgroundColor: colors.primary,
     borderColor: colors.background,
-    shadowColor: '#000000',
-    shadowOpacity: 0.28,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 5,
   },
-  groupCircleSelected: {
-    borderWidth: 3,
-    borderColor: colors.textPrimary,
-  },
-  groupCountText: {
-    fontSize: 15,
-    lineHeight: 18,
-    fontWeight: '700',
-    color: colors.textOnPrimary,
-  },
-  groupDotsRow: {
+  groupCountRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    marginTop: -4,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: radii.full,
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  groupCategoryDot: {
-    width: 7,
-    height: 7,
-    borderRadius: radii.full,
+  groupCountText: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: colors.textPrimary,
+  },
+  groupCountTextSelected: {
+    color: colors.textOnPrimary,
+  },
+  groupBarsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  groupCategoryBar: {
+    width: 6,
+    height: 3,
+    borderRadius: 1.5,
   },
   linePill: {
-    marginTop: -6,
+    marginTop: -5,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: radii.sm,
     backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     minWidth: 22,
     alignItems: 'center',
+  },
+  linePillSelected: {
+    borderColor: colors.textPrimary,
   },
   linePillText: {
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
     color: colors.textPrimary,
   },
   recenterButton: {
@@ -384,17 +400,13 @@ const styles = StyleSheet.create({
     right: spacing.md,
     width: MIN_TOUCH_TARGET,
     height: MIN_TOUCH_TARGET,
-    borderRadius: radii.full,
+    borderRadius: radii.md,
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
+    ...elevation.fab,
   },
   loadingPillWrap: {
     position: 'absolute',
@@ -407,15 +419,11 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderRadius: radii.full,
+    borderRadius: radii.md,
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
-    shadowColor: '#000000',
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+    ...elevation.fab,
   },
   loadingPillText: {
     ...typography.caption,
@@ -435,11 +443,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.md,
     gap: spacing.xs,
-    shadowColor: '#000000',
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+    ...elevation.fab,
   },
   emptyTitle: {
     ...typography.bodyBold,

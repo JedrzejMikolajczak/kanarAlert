@@ -1,15 +1,38 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { CATEGORIES_BY_ID, MOBILE_TEXTS, type Incident, type VoteValue } from '@kanaralert/shared';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  CATEGORIES_BY_ID,
+  MOBILE_TEXTS,
+  type Incident,
+  type LineSummary,
+  type VoteValue,
+} from '@kanaralert/shared';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { getUserErrorMessage, isApiClientError } from '../../api';
-import { CategoryBadge } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
-import { formatIncidentTitle } from './categoryMeta';
+import { LineBadge } from '../../components';
+import {
+  colors,
+  elevation,
+  MIN_TOUCH_TARGET,
+  radii,
+  SCREEN_PADDING,
+  spacing,
+  typography,
+} from '../../theme';
+import { formatIncidentTitle, getCategoryIconName } from './categoryMeta';
 import { formatExpirationLabel, getIncidentStatusNotice, isIncidentExpiredAt } from './expiration';
 
 type IncidentDetailCardProps = {
   incident: Incident | null;
+  linesMap?: ReadonlyMap<string, LineSummary>;
   isLoading: boolean;
   loadError: unknown;
   onRetryLoad: () => void;
@@ -29,6 +52,7 @@ type IncidentDetailCardProps = {
 
 export function IncidentDetailCard({
   incident,
+  linesMap,
   isLoading,
   loadError,
   onRetryLoad,
@@ -42,6 +66,23 @@ export function IncidentDetailCard({
   onSelectIncident,
   ticketReminderSlot,
 }: IncidentDetailCardProps) {
+  const { fontScale } = useWindowDimensions();
+  const stackVoteButtons = fontScale >= 1.35;
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const incidentId = incident?.id ?? null;
+
+  useEffect(() => {
+    if (!incidentId) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      scrollRef.current?.flashScrollIndicators();
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [incidentId]);
+
   if (isLoading && !incident) {
     return (
       <View style={styles.sheet} accessibilityRole="summary">
@@ -94,7 +135,9 @@ export function IncidentDetailCard({
     );
   }
 
-  const title = formatIncidentTitle(incident);
+  const category = CATEGORIES_BY_ID[incident.category];
+  const categoryIcon = getCategoryIconName(incident.category);
+  const lineInfo = incident.line ? linesMap?.get(incident.line) : undefined;
   const expirationLabel = formatExpirationLabel(incident.expiresAt, clockTickMs);
   const statusNotice = getIncidentStatusNotice(incident, clockTickMs);
   const isClosed = isIncidentExpiredAt(incident, clockTickMs);
@@ -103,224 +146,267 @@ export function IncidentDetailCard({
 
   return (
     <View style={styles.sheet}>
-      <View style={styles.headerRow}>
-        <CategoryBadge categoryId={incident.category} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={MOBILE_TEXTS.map.detailClose}
-          onPress={onClose}
-          style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}
+      <ScrollView
+        ref={scrollRef}
+        style={styles.sheetScroll}
+        contentContainerStyle={styles.sheetContent}
+        showsVerticalScrollIndicator
+        persistentScrollbar
+        indicatorStyle="black"
+      >
+        {/* 1. Kategoria i miejsce */}
+        <View style={styles.headerRow}>
+          <View
+            accessible
+            accessibilityRole="text"
+            accessibilityLabel={category.label}
+            style={styles.categoryRow}
+          >
+            <Ionicons
+              name={categoryIcon}
+              size={18}
+              color={category.color}
+              accessibilityElementsHidden
+            />
+            <Text style={styles.categoryLabel}>{category.label}</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={MOBILE_TEXTS.map.detailClose}
+            onPress={onClose}
+            style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}
+          >
+            <Ionicons name="close" size={22} color={colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        <View
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={formatIncidentTitle(incident)}
+          style={styles.placeRow}
         >
-          <Ionicons name="close" size={22} color={colors.textPrimary} />
-        </Pressable>
-      </View>
-
-      <Text style={styles.title}>{title}</Text>
-
-      <View style={styles.infoRow}>
-        <View style={styles.infoChip}>
-          <Ionicons
-            name="time-outline"
-            size={15}
-            color={isClosed ? colors.danger : colors.textSecondary}
-            accessibilityElementsHidden
-          />
-          <Text style={[styles.infoText, isClosed && styles.infoTextExpired]}>
-            {expirationLabel}
-          </Text>
+          {incident.line ? (
+            <LineBadge
+              line={incident.line}
+              color={lineInfo?.color}
+              mode={lineInfo?.mode}
+              size="sm"
+            />
+          ) : null}
+          <Text style={styles.stopName}>{incident.stopName}</Text>
         </View>
 
-        <View style={styles.infoChip}>
-          <Ionicons
-            name="thumbs-up-outline"
-            size={15}
-            color={colors.success}
-            accessibilityElementsHidden
-          />
-          <Text style={styles.infoText}>
-            {`${MOBILE_TEXTS.map.confirmsCountLabel}: ${incident.confirms}`}
-          </Text>
-        </View>
-
-        <View style={styles.infoChip}>
-          <Ionicons
-            name="thumbs-down-outline"
-            size={15}
-            color={colors.textSecondary}
-            accessibilityElementsHidden
-          />
-          <Text style={styles.infoText}>
-            {`${MOBILE_TEXTS.map.rejectsCountLabel}: ${incident.rejects}`}
-          </Text>
-        </View>
-      </View>
-
-      {/* Miejsce na komponent przypomnienia o bilecie z T20 */}
-      {ticketReminderSlot ? <View style={styles.slotWrap}>{ticketReminderSlot}</View> : null}
-
-      {statusNotice ? (
-        <View style={styles.statusNoticeBox} accessible accessibilityRole="alert">
-          <Ionicons
-            name="information-circle-outline"
-            size={18}
-            color={colors.warning}
-            accessibilityElementsHidden
-          />
-          <Text style={styles.statusNoticeText}>{statusNotice}</Text>
-        </View>
-      ) : incident.isMine ? (
-        <View style={styles.ownNoticeBox} accessible accessibilityRole="text">
-          <Ionicons
-            name="person-circle-outline"
-            size={18}
-            color={colors.textSecondary}
-            accessibilityElementsHidden
-          />
-          <Text style={styles.ownNoticeText}>{MOBILE_TEXTS.map.ownIncidentNote}</Text>
-        </View>
-      ) : (
-        <View style={styles.voteSection}>
-          <View style={styles.voteButtonsRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${MOBILE_TEXTS.map.confirmButton} (${incident.confirms})`}
-              accessibilityState={{
-                selected: incident.myVote === 'confirm',
-                disabled: isBusy,
-              }}
-              disabled={isBusy}
-              onPress={() => onVote(incident, 'confirm')}
-              style={({ pressed }) => [
-                styles.voteButton,
-                styles.confirmButton,
-                incident.myVote === 'confirm' && styles.confirmButtonSelected,
-                isBusy && styles.buttonDisabled,
-                pressed && !isBusy && styles.pressed,
-              ]}
-            >
-              {submittingVote === 'confirm' ? (
-                <ActivityIndicator
-                  size="small"
-                  color={incident.myVote === 'confirm' ? colors.textOnDark : colors.success}
-                />
-              ) : (
-                <Ionicons
-                  name={incident.myVote === 'confirm' ? 'thumbs-up' : 'thumbs-up-outline'}
-                  size={18}
-                  color={incident.myVote === 'confirm' ? colors.textOnDark : colors.success}
-                  accessibilityElementsHidden
-                />
-              )}
-              <Text
-                style={[
-                  styles.voteButtonText,
-                  styles.confirmButtonText,
-                  incident.myVote === 'confirm' && styles.voteButtonTextSelected,
-                ]}
-              >
-                {MOBILE_TEXTS.map.confirmButton}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${MOBILE_TEXTS.map.rejectButton} (${incident.rejects})`}
-              accessibilityState={{
-                selected: incident.myVote === 'reject',
-                disabled: isBusy,
-              }}
-              disabled={isBusy}
-              onPress={() => onVote(incident, 'reject')}
-              style={({ pressed }) => [
-                styles.voteButton,
-                styles.rejectButton,
-                incident.myVote === 'reject' && styles.rejectButtonSelected,
-                isBusy && styles.buttonDisabled,
-                pressed && !isBusy && styles.pressed,
-              ]}
-            >
-              {submittingVote === 'reject' ? (
-                <ActivityIndicator
-                  size="small"
-                  color={incident.myVote === 'reject' ? colors.textOnDark : colors.danger}
-                />
-              ) : (
-                <Ionicons
-                  name={incident.myVote === 'reject' ? 'thumbs-down' : 'thumbs-down-outline'}
-                  size={18}
-                  color={incident.myVote === 'reject' ? colors.textOnDark : colors.danger}
-                  accessibilityElementsHidden
-                />
-              )}
-              <Text
-                style={[
-                  styles.voteButtonText,
-                  styles.rejectButtonText,
-                  incident.myVote === 'reject' && styles.voteButtonTextSelected,
-                ]}
-              >
-                {MOBILE_TEXTS.map.rejectButton}
-              </Text>
-            </Pressable>
+        {/* 2. Do kiedy ważne i głosy */}
+        <View style={styles.metaRow}>
+          <View style={styles.metaItem}>
+            <Ionicons
+              name="time-outline"
+              size={15}
+              color={isClosed ? colors.danger : colors.textSecondary}
+              accessibilityElementsHidden
+            />
+            <Text style={[styles.metaTimeText, isClosed && styles.metaTextExpired]}>
+              {expirationLabel}
+            </Text>
           </View>
 
-          {incident.myVote === 'confirm' && (
-            <Text style={styles.voteHintText}>{MOBILE_TEXTS.map.myVoteConfirmHint}</Text>
-          )}
-          {incident.myVote === 'reject' && (
-            <Text style={styles.voteHintText}>{MOBILE_TEXTS.map.myVoteRejectHint}</Text>
-          )}
-          {!isAuthenticated && (
-            <Text style={styles.voteHintText}>{MOBILE_TEXTS.map.guestVoteHint}</Text>
-          )}
+          <View style={styles.metaVotes}>
+            <View style={styles.metaItem}>
+              <Ionicons
+                name="thumbs-up-outline"
+                size={14}
+                color={colors.textSecondary}
+                accessibilityElementsHidden
+              />
+              <Text style={styles.metaCountText}>
+                {`${MOBILE_TEXTS.map.confirmsCountLabel}: ${incident.confirms}`}
+              </Text>
+            </View>
+            <View style={styles.metaItem}>
+              <Ionicons
+                name="thumbs-down-outline"
+                size={14}
+                color={colors.textSecondary}
+                accessibilityElementsHidden
+              />
+              <Text style={styles.metaCountText}>
+                {`${MOBILE_TEXTS.map.rejectsCountLabel}: ${incident.rejects}`}
+              </Text>
+            </View>
+          </View>
         </View>
-      )}
 
-      {voteError && (
-        <View style={styles.errorBox} accessible accessibilityRole="alert">
-          <Ionicons
-            name="alert-circle-outline"
-            size={18}
-            color={colors.danger}
-            accessibilityElementsHidden
-          />
-          <Text style={styles.errorText}>{voteError}</Text>
-        </View>
-      )}
+        {/* 3. Przypomnienie o bilecie (tylko kontrola) */}
+        {ticketReminderSlot ? <View style={styles.slotWrap}>{ticketReminderSlot}</View> : null}
 
-      {otherSameStop.length > 0 && (
-        <View style={styles.sameStopSection}>
-          <Text style={styles.sameStopTitle}>
-            {`${MOBILE_TEXTS.map.sameStopOthersTitle} (${otherSameStop.length})`}
-          </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.sameStopList}
-          >
-            {otherSameStop.map((other) => {
-              const cat = CATEGORIES_BY_ID[other.category];
-              const chipLabel = other.line ? `${cat.label} (${other.line})` : cat.label;
-              return (
-                <Pressable
-                  key={other.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={formatIncidentTitle(other)}
-                  onPress={() => onSelectIncident(other.id)}
-                  style={({ pressed }) => [
-                    styles.sameStopChip,
-                    { borderColor: cat.color },
-                    pressed && styles.pressed,
+        {/* 4. Dwa równorzędne przyciski głosu */}
+        {statusNotice ? (
+          <View style={styles.statusNoticeBox} accessible accessibilityRole="alert">
+            <Ionicons
+              name="information-circle-outline"
+              size={18}
+              color={colors.warning}
+              accessibilityElementsHidden
+            />
+            <Text style={styles.statusNoticeText}>{statusNotice}</Text>
+          </View>
+        ) : incident.isMine ? (
+          <View style={styles.ownNoticeBox} accessible accessibilityRole="text">
+            <Ionicons
+              name="person-circle-outline"
+              size={18}
+              color={colors.textSecondary}
+              accessibilityElementsHidden
+            />
+            <Text style={styles.ownNoticeText}>{MOBILE_TEXTS.map.ownIncidentNote}</Text>
+          </View>
+        ) : (
+          <View style={styles.voteSection}>
+            <View style={[styles.voteButtonsRow, stackVoteButtons && styles.voteButtonsStacked]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${MOBILE_TEXTS.map.confirmButton} (${incident.confirms})`}
+                accessibilityState={{
+                  selected: incident.myVote === 'confirm',
+                  disabled: isBusy,
+                }}
+                disabled={isBusy}
+                onPress={() => onVote(incident, 'confirm')}
+                style={({ pressed }) => [
+                  styles.voteButton,
+                  !stackVoteButtons && styles.voteButtonFlex,
+                  incident.myVote === 'confirm' && styles.confirmButtonSelected,
+                  isBusy && styles.buttonDisabled,
+                  pressed && !isBusy && styles.pressed,
+                ]}
+              >
+                {submittingVote === 'confirm' ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={incident.myVote === 'confirm' ? colors.textOnDark : colors.textPrimary}
+                  />
+                ) : (
+                  <Ionicons
+                    name={incident.myVote === 'confirm' ? 'thumbs-up' : 'thumbs-up-outline'}
+                    size={18}
+                    color={incident.myVote === 'confirm' ? colors.textOnDark : colors.textPrimary}
+                    accessibilityElementsHidden
+                  />
+                )}
+                <Text
+                  maxFontSizeMultiplier={1.35}
+                  style={[
+                    styles.voteButtonText,
+                    incident.myVote === 'confirm' && styles.voteButtonTextSelected,
                   ]}
                 >
-                  <View style={[styles.sameStopDot, { backgroundColor: cat.color }]} />
-                  <Text style={styles.sameStopChipText}>{chipLabel}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-      )}
+                  {MOBILE_TEXTS.map.confirmButton}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${MOBILE_TEXTS.map.rejectButton} (${incident.rejects})`}
+                accessibilityState={{
+                  selected: incident.myVote === 'reject',
+                  disabled: isBusy,
+                }}
+                disabled={isBusy}
+                onPress={() => onVote(incident, 'reject')}
+                style={({ pressed }) => [
+                  styles.voteButton,
+                  !stackVoteButtons && styles.voteButtonFlex,
+                  incident.myVote === 'reject' && styles.rejectButtonSelected,
+                  isBusy && styles.buttonDisabled,
+                  pressed && !isBusy && styles.pressed,
+                ]}
+              >
+                {submittingVote === 'reject' ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={incident.myVote === 'reject' ? colors.textOnDark : colors.textPrimary}
+                  />
+                ) : (
+                  <Ionicons
+                    name={incident.myVote === 'reject' ? 'thumbs-down' : 'thumbs-down-outline'}
+                    size={18}
+                    color={incident.myVote === 'reject' ? colors.textOnDark : colors.textPrimary}
+                    accessibilityElementsHidden
+                  />
+                )}
+                <Text
+                  maxFontSizeMultiplier={1.35}
+                  style={[
+                    styles.voteButtonText,
+                    incident.myVote === 'reject' && styles.voteButtonTextSelected,
+                  ]}
+                >
+                  {MOBILE_TEXTS.map.rejectButton}
+                </Text>
+              </Pressable>
+            </View>
+
+            {incident.myVote === 'confirm' && (
+              <Text style={styles.voteHintText}>{MOBILE_TEXTS.map.myVoteConfirmHint}</Text>
+            )}
+            {incident.myVote === 'reject' && (
+              <Text style={styles.voteHintText}>{MOBILE_TEXTS.map.myVoteRejectHint}</Text>
+            )}
+            {!isAuthenticated && (
+              <Text style={styles.voteHintText}>{MOBILE_TEXTS.map.guestVoteHint}</Text>
+            )}
+          </View>
+        )}
+
+        {voteError && (
+          <View style={styles.errorBox} accessible accessibilityRole="alert">
+            <Ionicons
+              name="alert-circle-outline"
+              size={18}
+              color={colors.danger}
+              accessibilityElementsHidden
+            />
+            <Text style={styles.errorText}>{voteError}</Text>
+          </View>
+        )}
+
+        {otherSameStop.length > 0 && (
+          <View style={styles.sameStopSection}>
+            <Text style={styles.sameStopTitle}>
+              {`${MOBILE_TEXTS.map.sameStopOthersTitle} (${otherSameStop.length})`}
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.sameStopList}
+            >
+              {otherSameStop.map((other) => {
+                const cat = CATEGORIES_BY_ID[other.category];
+                const otherIcon = getCategoryIconName(other.category);
+                const chipLabel = other.line ? `${cat.label} (${other.line})` : cat.label;
+                return (
+                  <Pressable
+                    key={other.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={formatIncidentTitle(other)}
+                    onPress={() => onSelectIncident(other.id)}
+                    style={({ pressed }) => [styles.sameStopChip, pressed && styles.pressed]}
+                  >
+                    <Ionicons
+                      name={otherIcon}
+                      size={15}
+                      color={cat.color}
+                      accessibilityElementsHidden
+                    />
+                    <Text style={styles.sameStopChipText}>{chipLabel}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -328,23 +414,37 @@ export function IncidentDetailCard({
 const styles = StyleSheet.create({
   sheet: {
     backgroundColor: colors.background,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+    maxHeight: '64%',
+    ...elevation.fab,
+  },
+  sheetScroll: {
+    flexGrow: 0,
+  },
+  sheetContent: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.lg,
     gap: spacing.sm,
-    shadowColor: '#000000',
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: -2 },
-    elevation: 8,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+  },
+  categoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flex: 1,
+    minWidth: 0,
+  },
+  categoryLabel: {
+    ...typography.bodyBold,
+    color: colors.textPrimary,
+    flexShrink: 1,
   },
   closeButton: {
     minWidth: MIN_TOUCH_TARGET,
@@ -364,30 +464,54 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textSecondary,
   },
-  title: {
-    ...typography.subheading,
-    color: colors.textPrimary,
+  placeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: -spacing.xs,
   },
-  infoRow: {
+  stopName: {
+    ...typography.heading,
+    color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+  },
+  metaVotes: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: spacing.md,
   },
-  infoChip: {
+  metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
   },
-  infoText: {
-    ...typography.caption,
-    color: colors.textSecondary,
+  metaTimeText: {
+    ...typography.timeCaption,
+    color: colors.textPrimary,
     fontWeight: '600',
   },
-  infoTextExpired: {
+  metaCountText: {
+    ...typography.timeCaption,
+    color: colors.textSecondary,
+  },
+  metaTextExpired: {
     color: colors.danger,
   },
   slotWrap: {
-    marginTop: spacing.xs,
+    marginTop: 2,
   },
   statusNoticeBox: {
     flexDirection: 'row',
@@ -411,45 +535,46 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.md,
     borderRadius: radii.md,
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   ownNoticeText: {
     ...typography.caption,
     color: colors.textSecondary,
-    fontWeight: '600',
+    fontWeight: '500',
     flex: 1,
   },
   voteSection: {
     gap: spacing.xs,
+    marginTop: 2,
   },
   voteButtonsRow: {
     flexDirection: 'row',
     gap: spacing.sm,
   },
+  voteButtonsStacked: {
+    flexDirection: 'column',
+  },
   voteButton: {
-    flex: 1,
     minHeight: MIN_TOUCH_TARGET,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
     borderRadius: radii.md,
-    borderWidth: 1.5,
-    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  confirmButton: {
-    borderColor: colors.success,
-    backgroundColor: colors.successSoft,
+  voteButtonFlex: {
+    flex: 1,
   },
   confirmButtonSelected: {
     backgroundColor: colors.success,
     borderColor: colors.success,
-  },
-  rejectButton: {
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerSoft,
   },
   rejectButtonSelected: {
     backgroundColor: colors.danger,
@@ -457,13 +582,8 @@ const styles = StyleSheet.create({
   },
   voteButtonText: {
     ...typography.bodyBold,
-    fontSize: 14,
-  },
-  confirmButtonText: {
-    color: colors.success,
-  },
-  rejectButtonText: {
-    color: colors.danger,
+    color: colors.textPrimary,
+    textAlign: 'center',
   },
   voteButtonTextSelected: {
     color: colors.textOnDark,
@@ -505,14 +625,15 @@ const styles = StyleSheet.create({
     color: colors.textOnPrimary,
   },
   sameStopSection: {
-    paddingTop: spacing.xs,
-    borderTopWidth: 1,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.borderSubtle,
     gap: spacing.xs,
   },
   sameStopTitle: {
-    ...typography.label,
+    ...typography.caption,
     color: colors.textSecondary,
+    fontWeight: '600',
   },
   sameStopList: {
     gap: spacing.sm,
@@ -521,16 +642,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    minHeight: 40,
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: spacing.md,
-    borderRadius: radii.full,
+    borderRadius: radii.md,
     borderWidth: 1,
+    borderColor: colors.border,
     backgroundColor: colors.surface,
-  },
-  sameStopDot: {
-    width: 8,
-    height: 8,
-    borderRadius: radii.full,
   },
   sameStopChipText: {
     ...typography.caption,

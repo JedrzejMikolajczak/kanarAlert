@@ -25,7 +25,7 @@ export function TicketReminderBanner({ variant = 'light' }: TicketReminderBanner
       <Ionicons
         name="ticket-outline"
         size={18}
-        color={isDark ? colors.textOnDark : colors.primary}
+        color={isDark ? colors.textOnDark : colors.textSecondary}
         style={styles.icon}
         accessibilityElementsHidden
         importantForAccessibility="no"
@@ -48,11 +48,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   containerLight: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surface,
     borderColor: colors.border,
   },
   containerDark: {
-    backgroundColor: colors.textPrimary,
+    backgroundColor: colors.primaryPressed,
     borderColor: colors.textSecondary,
   },
   icon: {

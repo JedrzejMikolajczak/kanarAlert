@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useAppConfig } from '../../api';
 import { LoadingState, ScreenContainer } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { useAuth } from './AuthProvider';
 
 export function AccountScreenView() {
@@ -48,21 +48,26 @@ export function AccountScreenView() {
   return (
     <ScreenContainer>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text accessibilityRole="header" style={styles.title}>
-          {MOBILE_TEXTS.auth.accountTitle}
-        </Text>
+        <View style={styles.headerRow}>
+          <Text accessibilityRole="header" style={styles.title}>
+            {MOBILE_TEXTS.auth.accountTitle}
+          </Text>
+          {isMockMode ? (
+            <View style={styles.modeBadge}>
+              <Text style={styles.modeBadgeText}>{MOBILE_TEXTS.placeholders.modeMock}</Text>
+            </View>
+          ) : null}
+        </View>
 
         {status === 'authenticated' && user ? (
-          <View style={styles.card}>
+          <View style={styles.accountBlock}>
             <View style={styles.userHeader}>
-              <View style={styles.avatar}>
-                <Ionicons
-                  name="person"
-                  size={24}
-                  color={colors.primary}
-                  accessibilityElementsHidden
-                />
-              </View>
+              <Ionicons
+                name="person-circle-outline"
+                size={36}
+                color={colors.textPrimary}
+                accessibilityElementsHidden
+              />
               <View style={styles.userInfo}>
                 <Text style={styles.label}>{MOBILE_TEXTS.auth.loggedInAs}</Text>
                 <Text style={styles.email}>{user.email}</Text>
@@ -84,12 +89,6 @@ export function AccountScreenView() {
               </View>
             ) : null}
 
-            {isMockMode ? (
-              <View style={styles.modeBadge}>
-                <Text style={styles.modeBadgeText}>{MOBILE_TEXTS.placeholders.modeMock}</Text>
-              </View>
-            ) : null}
-
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={MOBILE_TEXTS.auth.logoutButton}
@@ -99,8 +98,8 @@ export function AccountScreenView() {
                 void handleLogout();
               }}
               style={({ pressed }) => [
-                styles.secondaryButton,
-                (pressed || isLoggingOut) && styles.secondaryButtonPressed,
+                styles.logoutButton,
+                (pressed || isLoggingOut) && styles.logoutButtonPressed,
               ]}
             >
               {isLoggingOut ? (
@@ -113,16 +112,16 @@ export function AccountScreenView() {
                   accessibilityElementsHidden
                 />
               )}
-              <Text style={styles.logoutButtonText}>
+              <Text maxFontSizeMultiplier={1.35} style={styles.logoutButtonText}>
                 {isLoggingOut ? MOBILE_TEXTS.auth.loggingOut : MOBILE_TEXTS.auth.logoutButton}
               </Text>
             </Pressable>
           </View>
         ) : status === 'offline_unverified' ? (
-          <View style={styles.card}>
+          <View style={styles.accountBlock}>
             <View accessible accessibilityRole="alert" style={styles.alertSection}>
-              <Text style={styles.cardHeading}>{MOBILE_TEXTS.auth.offlineSessionTitle}</Text>
-              <Text style={styles.cardDescription}>
+              <Text style={styles.sectionHeading}>{MOBILE_TEXTS.auth.offlineSessionTitle}</Text>
+              <Text style={styles.description}>
                 {hydrateError ?? MOBILE_TEXTS.auth.offlineSessionDescription}
               </Text>
             </View>
@@ -143,7 +142,9 @@ export function AccountScreenView() {
                 {isRefreshing ? (
                   <ActivityIndicator size="small" color={colors.textOnPrimary} />
                 ) : null}
-                <Text style={styles.primaryButtonText}>{MOBILE_TEXTS.states.retry}</Text>
+                <Text maxFontSizeMultiplier={1.35} style={styles.primaryButtonText}>
+                  {MOBILE_TEXTS.states.retry}
+                </Text>
               </Pressable>
 
               <Pressable
@@ -155,24 +156,22 @@ export function AccountScreenView() {
                   void handleLogout();
                 }}
                 style={({ pressed }) => [
-                  styles.secondaryButton,
-                  (pressed || isLoggingOut) && styles.secondaryButtonPressed,
+                  styles.logoutButton,
+                  (pressed || isLoggingOut) && styles.logoutButtonPressed,
                 ]}
               >
-                <Text style={styles.logoutButtonText}>{MOBILE_TEXTS.auth.logoutButton}</Text>
+                <Text maxFontSizeMultiplier={1.35} style={styles.logoutButtonText}>
+                  {MOBILE_TEXTS.auth.logoutButton}
+                </Text>
               </Pressable>
             </View>
           </View>
         ) : (
-          <View style={styles.card}>
-            <Text style={styles.cardHeading}>{MOBILE_TEXTS.auth.guestHeading}</Text>
-            <Text style={styles.cardDescription}>{MOBILE_TEXTS.auth.guestDescription}</Text>
-
-            {isMockMode ? (
-              <View style={styles.modeBadge}>
-                <Text style={styles.modeBadgeText}>{MOBILE_TEXTS.placeholders.modeMock}</Text>
-              </View>
-            ) : null}
+          <View style={styles.accountBlock}>
+            <View style={styles.guestCopy}>
+              <Text style={styles.sectionHeading}>{MOBILE_TEXTS.auth.guestHeading}</Text>
+              <Text style={styles.description}>{MOBILE_TEXTS.auth.guestDescription}</Text>
+            </View>
 
             <View style={styles.buttonStack}>
               <Pressable
@@ -186,7 +185,9 @@ export function AccountScreenView() {
                   pressed && styles.primaryButtonPressed,
                 ]}
               >
-                <Text style={styles.primaryButtonText}>{MOBILE_TEXTS.auth.loginButton}</Text>
+                <Text maxFontSizeMultiplier={1.35} style={styles.primaryButtonText}>
+                  {MOBILE_TEXTS.auth.loginButton}
+                </Text>
               </Pressable>
 
               <Pressable
@@ -196,108 +197,113 @@ export function AccountScreenView() {
                   router.push('/auth/register');
                 }}
                 style={({ pressed }) => [
-                  styles.outlineButton,
-                  pressed && styles.outlineButtonPressed,
+                  styles.secondaryButton,
+                  pressed && styles.secondaryButtonPressed,
                 ]}
               >
-                <Text style={styles.outlineButtonText}>{MOBILE_TEXTS.auth.registerButton}</Text>
+                <Text maxFontSizeMultiplier={1.35} style={styles.secondaryButtonText}>
+                  {MOBILE_TEXTS.auth.registerButton}
+                </Text>
               </Pressable>
             </View>
           </View>
         )}
 
-        <View style={styles.section}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>
+        <View style={styles.sectionDivider} />
+
+        <View style={styles.legalSection}>
+          <Text accessibilityRole="header" style={styles.sectionLabel}>
             {MOBILE_TEXTS.auth.legalSectionTitle}
           </Text>
-          <View style={styles.listCard}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={MOBILE_TEXTS.auth.termsLinkTitle}
-              onPress={() => {
-                router.push('/auth/terms');
-              }}
-              style={({ pressed }) => [styles.listRow, pressed && styles.listRowPressed]}
-            >
-              <View style={styles.listRowLeft}>
-                <Ionicons
-                  name="document-text-outline"
-                  size={20}
-                  color={colors.textSecondary}
-                  accessibilityElementsHidden
-                />
-                <Text style={styles.listRowText}>{MOBILE_TEXTS.auth.termsLinkTitle}</Text>
-              </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={MOBILE_TEXTS.auth.termsLinkTitle}
+            onPress={() => {
+              router.push('/auth/terms');
+            }}
+            style={({ pressed }) => [styles.listRow, pressed && styles.listRowPressed]}
+          >
+            <View style={styles.listRowLeft}>
               <Ionicons
-                name="chevron-forward"
+                name="document-text-outline"
                 size={20}
-                color={colors.textMuted}
+                color={colors.textSecondary}
                 accessibilityElementsHidden
               />
-            </Pressable>
+              <Text style={styles.listRowText}>{MOBILE_TEXTS.auth.termsLinkTitle}</Text>
+            </View>
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={colors.textMuted}
+              accessibilityElementsHidden
+            />
+          </Pressable>
 
-            <View style={styles.divider} />
+          <View style={styles.rowDivider} />
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={MOBILE_TEXTS.auth.privacyLinkTitle}
-              onPress={() => {
-                router.push('/auth/privacy');
-              }}
-              style={({ pressed }) => [styles.listRow, pressed && styles.listRowPressed]}
-            >
-              <View style={styles.listRowLeft}>
-                <Ionicons
-                  name="shield-checkmark-outline"
-                  size={20}
-                  color={colors.textSecondary}
-                  accessibilityElementsHidden
-                />
-                <Text style={styles.listRowText}>{MOBILE_TEXTS.auth.privacyLinkTitle}</Text>
-              </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={MOBILE_TEXTS.auth.privacyLinkTitle}
+            onPress={() => {
+              router.push('/auth/privacy');
+            }}
+            style={({ pressed }) => [styles.listRow, pressed && styles.listRowPressed]}
+          >
+            <View style={styles.listRowLeft}>
               <Ionicons
-                name="chevron-forward"
+                name="shield-checkmark-outline"
                 size={20}
-                color={colors.textMuted}
+                color={colors.textSecondary}
                 accessibilityElementsHidden
               />
-            </Pressable>
-          </View>
+              <Text style={styles.listRowText}>{MOBILE_TEXTS.auth.privacyLinkTitle}</Text>
+            </View>
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={colors.textMuted}
+              accessibilityElementsHidden
+            />
+          </Pressable>
         </View>
 
-        <View style={styles.section}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>
+        <View style={styles.sectionDivider} />
+
+        <View style={styles.ztmSection}>
+          <Text accessibilityRole="header" style={styles.sectionLabel}>
             {MOBILE_TEXTS.auth.ztmSectionTitle}
           </Text>
-          <View style={styles.card}>
-            {config?.gtfs.attribution ? (
-              <Text style={styles.attributionText}>{config.gtfs.attribution}</Text>
-            ) : isConfigLoading ? (
-              <Text style={styles.cardDescription}>{MOBILE_TEXTS.auth.ztmLoading}</Text>
-            ) : (
-              <View style={styles.ztmErrorWrap}>
-                <Text style={styles.cardDescription}>{MOBILE_TEXTS.auth.ztmUnavailable}</Text>
-                {configError ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={MOBILE_TEXTS.states.retry}
-                    accessibilityState={{ disabled: isConfigRetrying, busy: isConfigRetrying }}
-                    disabled={isConfigRetrying}
-                    onPress={() => {
-                      void retryConfig();
-                    }}
-                    style={({ pressed }) => [
-                      styles.inlineRetryButton,
-                      (pressed || isConfigRetrying) && styles.outlineButtonPressed,
-                    ]}
-                  >
-                    <Text style={styles.outlineButtonText}>{MOBILE_TEXTS.states.retry}</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            )}
-            <Text style={styles.disclaimerText}>{MOBILE_TEXTS.auth.ztmDisclaimer}</Text>
-          </View>
+          {config?.gtfs.attribution ? (
+            <Text style={styles.attributionText}>{config.gtfs.attribution}</Text>
+          ) : isConfigLoading ? (
+            <Text style={styles.attributionText}>{MOBILE_TEXTS.auth.ztmLoading}</Text>
+          ) : (
+            <View style={styles.ztmErrorWrap}>
+              <Text style={styles.attributionText}>{MOBILE_TEXTS.auth.ztmUnavailable}</Text>
+              {configError ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={MOBILE_TEXTS.states.retry}
+                  accessibilityState={{ disabled: isConfigRetrying, busy: isConfigRetrying }}
+                  disabled={isConfigRetrying}
+                  onPress={() => {
+                    void retryConfig();
+                  }}
+                  style={({ pressed }) => [
+                    styles.inlineRetryButton,
+                    (pressed || isConfigRetrying) && styles.secondaryButtonPressed,
+                  ]}
+                >
+                  <Text maxFontSizeMultiplier={1.35} style={styles.secondaryButtonText}>
+                    {MOBILE_TEXTS.states.retry}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          )}
+          <Text style={styles.disclaimerText}>{MOBILE_TEXTS.auth.ztmDisclaimer}</Text>
         </View>
       </ScrollView>
     </ScreenContainer>
@@ -306,44 +312,45 @@ export function AccountScreenView() {
 
 const styles = StyleSheet.create({
   content: {
-    padding: spacing.lg,
-    gap: spacing.xl,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: spacing.lg,
+    gap: spacing.sm,
   },
   title: {
     ...typography.title,
     color: colors.textPrimary,
   },
-  section: {
-    gap: spacing.sm,
+  accountBlock: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: spacing.xl,
+    gap: spacing.md,
   },
-  sectionTitle: {
-    ...typography.subheading,
+  guestCopy: {
+    gap: spacing.xs,
+  },
+  sectionHeading: {
+    ...typography.heading,
     color: colors.textPrimary,
   },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    gap: spacing.md,
+  description: {
+    ...typography.body,
+    color: colors.textSecondary,
   },
   userHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
   },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: radii.full,
-    backgroundColor: colors.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   userInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   label: {
@@ -351,16 +358,8 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   email: {
-    ...typography.subheading,
-    color: colors.textPrimary,
-  },
-  cardHeading: {
     ...typography.heading,
     color: colors.textPrimary,
-  },
-  cardDescription: {
-    ...typography.body,
-    color: colors.textSecondary,
   },
   alertSection: {
     gap: spacing.xs,
@@ -388,15 +387,14 @@ const styles = StyleSheet.create({
     color: colors.danger,
   },
   modeBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: colors.primarySoft,
-    paddingHorizontal: spacing.md,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    borderRadius: radii.full,
+    borderRadius: radii.sm,
   },
   modeBadgeText: {
     ...typography.label,
-    color: colors.primary,
+    color: colors.textSecondary,
   },
   buttonStack: {
     gap: spacing.sm,
@@ -419,60 +417,68 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     color: colors.textOnPrimary,
   },
-  outlineButton: {
-    minHeight: MIN_TOUCH_TARGET,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    backgroundColor: colors.background,
-    paddingHorizontal: spacing.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outlineButtonPressed: {
-    backgroundColor: colors.primarySoft,
-  },
-  outlineButtonText: {
-    ...typography.bodyBold,
-    color: colors.primary,
-  },
   secondaryButton: {
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: radii.md,
     borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryButtonPressed: {
+    backgroundColor: colors.surfaceMuted,
+  },
+  secondaryButtonText: {
+    ...typography.bodyBold,
+    color: colors.textPrimary,
+  },
+  logoutButton: {
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: radii.md,
+    borderWidth: 1,
     borderColor: colors.dangerBorder,
-    backgroundColor: colors.dangerSoft,
+    backgroundColor: colors.background,
     paddingHorizontal: spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  secondaryButtonPressed: {
-    backgroundColor: colors.dangerBorder,
+  logoutButtonPressed: {
+    backgroundColor: colors.dangerSoft,
   },
   logoutButtonText: {
     ...typography.bodyBold,
     color: colors.danger,
   },
-  listCard: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: radii.lg,
-    overflow: 'hidden',
+  sectionDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderSubtle,
+  },
+  legalSection: {
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.sm,
+  },
+  sectionLabel: {
+    ...typography.label,
+    color: colors.textMuted,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: spacing.xs,
   },
   listRow: {
     minHeight: MIN_TOUCH_TARGET + 4,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
+    backgroundColor: colors.background,
   },
   listRowPressed: {
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
   },
   listRowLeft: {
     flexDirection: 'row',
@@ -481,32 +487,40 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listRowText: {
-    ...typography.bodyBold,
+    ...typography.body,
+    fontWeight: '500',
     color: colors.textPrimary,
   },
-  divider: {
-    height: 1,
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
     backgroundColor: colors.borderSubtle,
-    marginHorizontal: spacing.lg,
+    marginLeft: SCREEN_PADDING,
+  },
+  ztmSection: {
+    paddingTop: spacing.lg,
+    gap: spacing.xs,
   },
   attributionText: {
-    ...typography.bodyBold,
-    color: colors.textPrimary,
+    ...typography.caption,
+    color: colors.textSecondary,
+    paddingHorizontal: SCREEN_PADDING,
   },
   disclaimerText: {
     ...typography.caption,
-    color: colors.textSecondary,
+    color: colors.textMuted,
+    paddingHorizontal: SCREEN_PADDING,
   },
   ztmErrorWrap: {
     gap: spacing.sm,
   },
   inlineRetryButton: {
     alignSelf: 'flex-start',
+    marginHorizontal: SCREEN_PADDING,
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.primary,
-    backgroundColor: colors.background,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
     paddingHorizontal: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',

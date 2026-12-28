@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { MOBILE_TEXTS, type CategoryId } from '@kanaralert/shared';
+import { MOBILE_TEXTS, type CategoryId, type LineSummary } from '@kanaralert/shared';
 import { useFocusEffect } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getUserErrorMessage, useLocation } from '../../api';
 import { ErrorState, LoadingState } from '../../components';
-import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { useAuth } from '../auth';
 import { setReportFabSuppressed } from '../report/reportFabSuppression';
 import { shouldShowTicketReminderForIncident, TicketReminderBanner } from '../ticket';
@@ -76,6 +76,14 @@ export function MapScreenView() {
     clockTickMs,
   } = useIncidentsData(filters, selectedIncidentId);
 
+  const linesMap = useMemo(() => {
+    const map = new Map<string, LineSummary>();
+    for (const line of lines) {
+      map.set(line.line, line);
+    }
+    return map;
+  }, [lines]);
+
   const { submittingVote, voteError, submitVote } = useIncidentVote({
     selectedIncidentId,
     onVoteApplied: applyVoteResult,
@@ -90,6 +98,10 @@ export function MapScreenView() {
 
   const handleSelectLine = useCallback((line: string | null) => {
     setFilters((prev) => setLineFilter(prev, line));
+  }, []);
+
+  const handleClearLine = useCallback(() => {
+    setFilters((prev) => setLineFilter(prev, null));
   }, []);
 
   const handleClearFilters = useCallback(() => {
@@ -136,6 +148,7 @@ export function MapScreenView() {
         filters={filters}
         onToggleCategory={handleToggleCategory}
         onOpenLinePicker={() => setIsLinePickerOpen(true)}
+        onClearLine={handleClearLine}
         onClearFilters={handleClearFilters}
         incidentCount={viewState.showListCount ? viewState.incidents.length : null}
       />
@@ -181,6 +194,7 @@ export function MapScreenView() {
         ) : (
           <IncidentsListView
             incidents={viewState.incidents}
+            linesMap={linesMap}
             selectedIncidentId={selectedIncidentId}
             onSelectIncident={handleSelectIncident}
             clockTickMs={clockTickMs}
@@ -196,6 +210,7 @@ export function MapScreenView() {
         <StopIncidentsSheet
           stopName={selectedStopGroup.name}
           incidents={stopGroupIncidents}
+          linesMap={linesMap}
           clockTickMs={clockTickMs}
           onSelectIncident={handleSelectIncident}
           onClose={handleCloseStopGroup}
@@ -205,6 +220,7 @@ export function MapScreenView() {
       {selectedIncidentId !== null && (
         <IncidentDetailCard
           incident={selectedIncident}
+          linesMap={linesMap}
           isLoading={isSelectedDetailLoading}
           loadError={selectedDetailError}
           onRetryLoad={() => void refetchSelectedDetail()}
@@ -244,10 +260,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: SCREEN_PADDING,
     paddingVertical: spacing.xs,
     backgroundColor: colors.warningSoft,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.warningBorder,
   },
   staleBannerText: {
