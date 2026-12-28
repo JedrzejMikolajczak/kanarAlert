@@ -664,7 +664,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T17 | Konto (ekran) | T14 | DONE | Gemini / Claude |
 | T18 | Mapa i głosowanie | T14, T17 | DONE | człowiek |
 | T19 | Zgłaszanie | T17, T18 | DONE | człowiek |
-| T20 | Przypomnienie o bilecie | T15, T18, T19 | BLOCKED | Gemini / Claude |
+| T20 | Przypomnienie o bilecie | T15, T18, T19 | DONE | człowiek |
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
 | T23 | Smoke i obciążenie | T22 | DONE | Gemini / Claude |
@@ -854,3 +854,6 @@ Zrobione: komponent `TicketReminderBanner` (`apps/mobile/src/features/ticket/**`
 Sprawdzone: `npm ci && npm run check` → 0 (346 testów); tymczasowy test renderujący `JourneyStartSection`, `ReportUndoBar` i `IncidentDetailCard` (atrapy React Native, wszystkie 6 kategorii, przed i po starcie) → tekst dokładnie raz tylko we właściwych stanach; `npx expo export` → paczki iOS i Android; przegląd `texts.ts`, `categories.ts` i wyszukiwanie zakazanych sformułowań → brak naruszeń sekcji 3; przypomnienie nie ma elementów dotykowych. NIE sprawdzone na telefonie ani symulatorze. Człowiek ma sprawdzić w Expo Go, także z dużą czcionką: (1) Planuj → połączenie → „Rozpocznij podróż”: widać całe przypomnienie (trzeba ewentualnie przewinąć); (2) „Zgłoś” → „Kontrola biletów”: 2 dotknięcia, całe przypomnienie w ciemnym pasku, „Cofnij” działa; inna kategoria bez przypomnienia; (3) Mapa → pinezka kontroli: przypomnienie w karcie, „Potwierdzam” i „Już nieaktualne” nadal widoczne na ekranie; inna kategoria bez przypomnienia; (4) rejestracja: tekst zgody brzmi poprawnie.
 Odstępstwa od planu: poza zakresem zmienione `packages/shared/src/texts.ts` i `RegisterScreenView.tsx` (błąd gramatyczny wskazany w dzienniku T17).
 Następny agent musi wiedzieć: pasek po zgłoszeniu znika po 10 s razem z przypomnieniem; lista zgłoszeń i lista przystanku na Mapie pokazują kontrole bez przypomnienia (zadanie wymagało go tylko w karcie szczegółów) — przed pilotażem człowiek może uznać, że zasada 3.1 („przy każdym podglądzie”) obejmuje też te listy.
+
+### 2026-12-28 · T20 · człowiek
+Człowiek potwierdził na telefonie słowami „wszystko dziala”, po otrzymaniu listy 8 kroków obejmującej T19 i T20 (przypomnienie po „Rozpocznij podróż”, w pasku po zgłoszeniu kontroli i w karcie kontroli; zgłaszanie, „Cofnij”, wybór przystanku i linii, limit). Test na wersji 73f1d8a, więc potwierdza także T19, którego wcześniejsze potwierdzenie mogło dotyczyć starszej wersji. Dużej czcionki i tekstu zgody przy rejestracji ta lista nie obejmowała.
