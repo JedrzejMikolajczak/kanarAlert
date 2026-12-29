@@ -14,12 +14,14 @@ import type { FastifyInstance } from 'fastify';
 import { parseOrThrow } from '../appErrors';
 import { optionalUser, requireActiveUser } from '../auth';
 import type { GetTripStopDelay } from '../gtfs/departures';
+import type { RtDelayProvider } from '../rt';
 import { createIncident, getIncidentById, listActiveIncidents, withdrawIncident } from './service';
 import { getReportSuggestions } from './suggest';
 import { voteOnIncident } from './votes';
 
 export interface IncidentRouteOptions {
   getDelay?: GetTripStopDelay;
+  rtProvider?: RtDelayProvider;
 }
 
 export function registerIncidentRoutes(
@@ -31,6 +33,7 @@ export function registerIncidentRoutes(
     return getReportSuggestions(app.db, body, {
       nowMs: app.clock.now(),
       getDelay: options.getDelay,
+      rtProvider: options.rtProvider,
     });
   });
 

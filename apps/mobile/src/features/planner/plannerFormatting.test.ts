@@ -56,6 +56,7 @@ const DIRECT_JOURNEY: Journey = {
       ],
     },
   ],
+  alerts: [],
 };
 
 const TRANSFER_JOURNEY: Journey = {
@@ -113,6 +114,7 @@ const TRANSFER_JOURNEY: Journey = {
       path: [],
     },
   ],
+  alerts: [],
 };
 
 const WALK_ONLY_JOURNEY: Journey = {
@@ -136,6 +138,7 @@ const WALK_ONLY_JOURNEY: Journey = {
       ],
     },
   ],
+  alerts: [],
 };
 
 describe('plannerFormatting', () => {

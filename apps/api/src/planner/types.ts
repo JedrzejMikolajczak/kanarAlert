@@ -119,6 +119,9 @@ export interface PlannerGraph {
   tripRouteIdx: Int32Array;
   tripHeadsign: string[];
   tripShapeId: Array<string | null>;
+  tripPatternIdx: Int32Array;
+  tripLocalIdxInPattern: Int32Array;
+  tripKeyToGlobalIdx: Map<string, number>;
 
   // Wzorce (identyczna sekwencja słupków oraz zasad wsiadania i wysiadania, bez wyprzedzania)
   patternCount: number;

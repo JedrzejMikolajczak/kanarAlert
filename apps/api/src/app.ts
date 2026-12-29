@@ -239,7 +239,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerStopsRoutes(app);
   registerDeparturesRoutes(app, { getDelay, rtProvider });
   registerLinesRoutes(app);
-  registerIncidentRoutes(app, { getDelay });
+  registerIncidentRoutes(app, { getDelay, rtProvider });
   registerAdminRoutes(app);
   registerPlannerRoutes(app, { getDelay, rtProvider });
 

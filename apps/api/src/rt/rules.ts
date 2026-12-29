@@ -126,12 +126,55 @@ export function computeTripRtSchedule(input: ComputeTripRtScheduleInput): Comput
   }
 
   const states: TripStopRtState[] = new Array(sCount);
+  const firstStopSeq = input.stopSequences[offset]!;
+  let propagatedFirstStopNegDelay: number | null = null;
   let maxPositiveDelayS = 0;
   let isCanceled = false;
   let hasAnyNonScheduled = false;
 
   for (let i = 0; i < sCount; i += 1) {
-    const st = input.rtSnapshot.getTripStopState(input.tripId, input.stopSequences[offset + i]!);
+    let st = input.rtSnapshot.getTripStopState(input.tripId, input.stopSequences[offset + i]!);
+
+    // Pułapka 4 (sekcja 5): pojazd czekający na pętli ma duże ujemne opóźnienie na pierwszym
+    // przystanku kursu (także gdy `stop_sequence > 0`, np. 1). Zerujemy to opóźnienie
+    // na pierwszym przystanku i wszędzie tam, dokąd się ono przenosi dalej po trasie.
+    // Ujemne opóźnienie zgłoszone w trasie (na przystanku po pierwszym) zostaje bez zmian.
+    if (st.status === 'realtime') {
+      if (i === 0) {
+        if (st.delayS < 0) {
+          if (st.sourceStopSequence === undefined) {
+            propagatedFirstStopNegDelay = st.delayS;
+          }
+          st = {
+            status: 'realtime',
+            delayS: 0,
+            ...(st.sourceStopSequence !== undefined
+              ? { sourceStopSequence: st.sourceStopSequence }
+              : {}),
+          };
+        }
+      } else if (st.delayS < 0) {
+        if (st.sourceStopSequence !== undefined) {
+          if (st.sourceStopSequence <= firstStopSeq) {
+            st = {
+              status: 'realtime',
+              delayS: 0,
+              sourceStopSequence: st.sourceStopSequence,
+            };
+          }
+        } else if (
+          propagatedFirstStopNegDelay !== null &&
+          st.delayS === propagatedFirstStopNegDelay
+        ) {
+          st = { status: 'realtime', delayS: 0 };
+        } else {
+          propagatedFirstStopNegDelay = null;
+        }
+      } else {
+        propagatedFirstStopNegDelay = null;
+      }
+    }
+
     states[i] = st;
     if (st.status === 'canceled') {
       isCanceled = true;

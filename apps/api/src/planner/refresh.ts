@@ -1,5 +1,6 @@
 import {
   haversine,
+  type JourneyAlert,
   type LatLon,
   type PlanRefreshBody,
   type PlanRefreshResponse,
@@ -15,16 +16,20 @@ import {
   serviceDayOriginUtcMs,
   toWarsawGtfsDate,
 } from '../gtfs/importHelpers';
+import { listActivePlannerDisruptions } from '../incidents/service';
 import { computeTripRtSchedule, type RtSnapshot } from '../rt';
+import { matchDisruptionsForTripRide, sortJourneyAlerts } from './disruptions';
 import { MAX_TRANSFER_WALK_M, MIN_TRANSFER_TIME_S, computeWalkMetrics } from './types';
 
 interface TripServiceRow {
   service_id: string;
+  route_short_name: string;
 }
 
 interface TripStopTimeWithStopRow {
   stop_sequence: number;
   stop_id: string;
+  group_id: string;
   stop_name: string;
   stop_lat: number;
   stop_lon: number;
@@ -34,6 +39,15 @@ interface TripStopTimeWithStopRow {
 
 interface ResolvedRefreshedRide {
   apiRide: RefreshedRide;
+  line: string;
+  originMs: number;
+  stopGroupIds: string[];
+  expArrS: Int32Array;
+  expDepS: Int32Array;
+  isPassed: Uint8Array;
+  isSkipped: Uint8Array;
+  boardPos: number;
+  alightPos: number;
   fromStopId: string;
   toStopId: string;
   fromCoord: LatLon;
@@ -50,7 +64,10 @@ function resolveRefreshedRide(
   nowMs: number,
   rtSnapshot: RtSnapshot,
   activeServicesCache: Map<string, Set<string>>,
-  tripRowsCache: Map<string, { serviceId: string; stops: TripStopTimeWithStopRow[] } | null>,
+  tripRowsCache: Map<
+    string,
+    { serviceId: string; line: string; stops: TripStopTimeWithStopRow[] } | null
+  >,
 ): ResolvedRefreshedRide | null {
   const serviceDateYmd = toWarsawGtfsDate(ref.serviceDate);
 
@@ -66,7 +83,12 @@ function resolveRefreshedRide(
   let cachedTrip = tripRowsCache.get(ref.tripId);
   if (cachedTrip === undefined) {
     const tripRow = db
-      .prepare('SELECT service_id FROM gtfs_trips WHERE trip_id = ?')
+      .prepare(
+        `SELECT t.service_id, r.route_short_name
+         FROM gtfs_trips t
+         JOIN gtfs_routes r ON r.route_id = t.route_id
+         WHERE t.trip_id = ?`,
+      )
       .get(ref.tripId) as TripServiceRow | undefined;
 
     if (!tripRow) {
@@ -77,6 +99,7 @@ function resolveRefreshedRide(
           `SELECT
              st.stop_sequence,
              st.stop_id,
+             s.group_id,
              s.stop_name,
              s.stop_lat,
              s.stop_lon,
@@ -88,7 +111,11 @@ function resolveRefreshedRide(
            ORDER BY st.stop_sequence ASC`,
         )
         .all(ref.tripId) as TripStopTimeWithStopRow[];
-      cachedTrip = { serviceId: tripRow.service_id, stops: stopRows };
+      cachedTrip = {
+        serviceId: tripRow.service_id,
+        line: tripRow.route_short_name.trim(),
+        stops: stopRows,
+      };
     }
     tripRowsCache.set(ref.tripId, cachedTrip);
   }
@@ -181,6 +208,7 @@ function resolveRefreshedRide(
 
   const fromRow = rows[fromIdx]!;
   const toRow = rows[toIdx]!;
+  const stopGroupIds = rows.map((r) => r.group_id);
 
   return {
     apiRide: {
@@ -194,6 +222,15 @@ function resolveRefreshedRide(
       canceled,
       stops,
     },
+    line: cachedTrip.line,
+    originMs,
+    stopGroupIds,
+    expArrS: canceled ? schedArrS : rt.expArrS,
+    expDepS: canceled ? schedDepS : rt.expDepS,
+    isPassed: rt.passed,
+    isSkipped: rt.skipped,
+    boardPos: fromIdx,
+    alightPos: toIdx,
     fromStopId: fromRow.stop_id,
     toStopId: toRow.stop_id,
     fromCoord: { lat: fromRow.stop_lat, lon: fromRow.stop_lon },
@@ -258,8 +295,11 @@ export function executePlanRefresh(
   const activeServicesCache = new Map<string, Set<string>>();
   const tripRowsCache = new Map<
     string,
-    { serviceId: string; stops: TripStopTimeWithStopRow[] } | null
+    { serviceId: string; line: string; stops: TripStopTimeWithStopRow[] } | null
   >();
+
+  // Jedna lista aktywnych utrudnień (`breakdown` / `delay_detour`, nigdy `ticket_control`) i jedno `nowMs` na żądanie.
+  const disruptions = listActivePlannerDisruptions(db, nowMs);
 
   const journeys: RefreshedJourney[] = body.journeys.map((journeyInput) => {
     const resolved = journeyInput.rides.map((ref) =>
@@ -271,11 +311,45 @@ export function executePlanRefresh(
       ? computeMissedTransferIndex(resolved as ResolvedRefreshedRide[], nowMs)
       : null;
 
+    const alerts: JourneyAlert[] = [];
+    if (disruptions.length > 0) {
+      const seenIncidentIds = new Set<string>();
+      for (let rideIndex = 0; rideIndex < resolved.length; rideIndex += 1) {
+        const ride = resolved[rideIndex];
+        if (!ride) {
+          continue;
+        }
+        const rideAlerts = matchDisruptionsForTripRide({
+          legIndex: rideIndex,
+          line: ride.line,
+          originMs: ride.originMs,
+          stopGroupIds: ride.stopGroupIds,
+          expArrS: ride.expArrS,
+          expDepS: ride.expDepS,
+          isPassed: ride.isPassed,
+          isSkipped: ride.isSkipped,
+          boardPos: ride.boardPos,
+          alightPos: ride.alightPos,
+          disruptions,
+          nowMs,
+        });
+        for (let i = 0; i < rideAlerts.length; i += 1) {
+          const alert = rideAlerts[i]!;
+          if (!seenIncidentIds.has(alert.incidentId)) {
+            seenIncidentIds.add(alert.incidentId);
+            alerts.push(alert);
+          }
+        }
+      }
+      sortJourneyAlerts(alerts);
+    }
+
     return {
       id: journeyInput.id,
       found,
       rides: resolved.map((item) => (item ? item.apiRide : null)),
       missedTransferIndex,
+      alerts,
     };
   });
 

@@ -12,6 +12,7 @@ export interface OverlaySubPattern {
   arrTimes: Int32Array;
   depTimes: Int32Array;
   isRealtime: Uint8Array;
+  isPassed: Uint8Array;
   isSkipped: Uint8Array;
 }
 
@@ -43,6 +44,7 @@ interface CandidateSubTrip {
   arrTimes: Int32Array;
   depTimes: Int32Array;
   isRealtime: Uint8Array;
+  isPassed: Uint8Array;
   isSkipped: Uint8Array;
 }
 
@@ -254,12 +256,14 @@ export function buildPlannerOverlay(
       let tripArr: Int32Array;
       let tripDep: Int32Array;
       let tripRt: Uint8Array;
+      let tripPassed: Uint8Array;
       let tripSkipped: Uint8Array;
 
       if (rt) {
         tripArr = rt.expArrS;
         tripDep = rt.expDepS;
         tripRt = rt.realtime;
+        tripPassed = rt.passed;
         tripSkipped = rt.skipped;
 
         let hasRestrictedStop = false;
@@ -305,6 +309,7 @@ export function buildPlannerOverlay(
         tripArr = arrTimes.subarray(tripBase, tripBase + sCount);
         tripDep = depTimes.subarray(tripBase, tripBase + sCount);
         tripRt = new Uint8Array(sCount);
+        tripPassed = new Uint8Array(sCount);
         tripSkipped = new Uint8Array(sCount);
       }
 
@@ -316,6 +321,7 @@ export function buildPlannerOverlay(
         arrTimes: tripArr,
         depTimes: tripDep,
         isRealtime: tripRt,
+        isPassed: tripPassed,
         isSkipped: tripSkipped,
       };
 
@@ -364,6 +370,7 @@ export function buildPlannerOverlay(
         const subArr = new Int32Array(cLen * sCount);
         const subDep = new Int32Array(cLen * sCount);
         const subRt = new Uint8Array(cLen * sCount);
+        const subPassed = new Uint8Array(cLen * sCount);
         const subSkipped = new Uint8Array(cLen * sCount);
 
         for (let ti = 0; ti < cLen; ti += 1) {
@@ -374,6 +381,7 @@ export function buildPlannerOverlay(
           subArr.set(item.arrTimes, off);
           subDep.set(item.depTimes, off);
           subRt.set(item.isRealtime, off);
+          subPassed.set(item.isPassed, off);
           subSkipped.set(item.isSkipped, off);
         }
 
@@ -388,6 +396,7 @@ export function buildPlannerOverlay(
           arrTimes: subArr,
           depTimes: subDep,
           isRealtime: subRt,
+          isPassed: subPassed,
           isSkipped: subSkipped,
         });
       }

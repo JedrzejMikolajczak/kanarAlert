@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  CreateIncidentBody,
-  Incident,
-  IncidentStatus,
-  IncidentsQuery,
-  VoteValue,
+import {
+  PLANNER_ALERT_CATEGORIES,
+  type CreateIncidentBody,
+  type Incident,
+  type IncidentStatus,
+  type IncidentsQuery,
+  type PlannerAlertCategory,
+  type VoteValue,
 } from '@kanaralert/shared';
 import type Database from 'better-sqlite3';
 import { AppError } from '../appErrors';
@@ -15,6 +17,7 @@ import {
   UNDO_WINDOW_MS,
   computeInitialExpiresAt,
   evaluateReportLimit,
+  isIncidentActive,
   isWithinUndoWindow,
   resolveIncidentStatus,
   roundUpToWholeSecondMs,
@@ -212,16 +215,12 @@ export function createIncident(
   });
 }
 
-/**
- * Zwraca listę wyłącznie aktywnych zgłoszeń (`status = 'active'` i `expires_at > nowMs`)
- * w jednym zapytaniu SQL wraz z agregacją głosów i `myVote`.
- */
-export function listActiveIncidents(
+function queryActiveIncidentRows(
   db: Database.Database,
   query: IncidentsQuery,
   nowMs: number,
   viewerUserId: string | null,
-): Incident[] {
+): IncidentWithVotesRow[] {
   const conditions: string[] = [`i.status = 'active'`, `i.expires_at > ?`];
   const params: unknown[] = [viewerUserId, nowMs];
 
@@ -236,7 +235,7 @@ export function listActiveIncidents(
     params.push(query.line);
   }
 
-  const rows = db
+  return db
     .prepare(
       `SELECT
          i.id,
@@ -260,8 +259,78 @@ export function listActiveIncidents(
        ORDER BY i.created_at DESC, i.id ASC`,
     )
     .all(...params) as IncidentWithVotesRow[];
+}
 
+/**
+ * Zwraca listę wyłącznie aktywnych zgłoszeń (`status = 'active'` i `expires_at > nowMs`)
+ * w jednym zapytaniu SQL wraz z agregacją głosów i `myVote`.
+ */
+export function listActiveIncidents(
+  db: Database.Database,
+  query: IncidentsQuery,
+  nowMs: number,
+  viewerUserId: string | null,
+): Incident[] {
+  const rows = queryActiveIncidentRows(db, query, nowMs, viewerUserId);
   return rows.map((row) => toPublicIncident(row, nowMs, viewerUserId));
+}
+
+export interface PlannerDisruption {
+  readonly incidentId: string;
+  readonly category: PlannerAlertCategory;
+  readonly line: string | null;
+  readonly stopGroupId: string;
+  readonly stopName: string;
+  readonly confirmed: boolean;
+  readonly expiresAt: string;
+  readonly expiresAtMs: number;
+}
+
+/**
+ * Reguła potwierdzenia utrudnienia dla planera: `confirms − rejects ≥ 1`.
+ */
+export function isDisruptionConfirmed(confirms: number, rejects: number): boolean {
+  return confirms - rejects >= 1;
+}
+
+/**
+ * Jedyne wejście zgłoszeń do planera (`/v1/plan` i `/v1/plan/refresh`).
+ * Odfiltrowuje `ticket_control` (sekcja 3, punkt 4) i pozostałe kategorie spoza
+ * `breakdown` / `delay_detour`, korzystając z tej samej reguły aktywności co `listActiveIncidents`.
+ * Nigdy nie zwraca autora ani indywidualnych głosów.
+ */
+export function listActivePlannerDisruptions(
+  db: Database.Database,
+  nowMs: number,
+): PlannerDisruption[] {
+  const rows = queryActiveIncidentRows(
+    db,
+    { category: [...PLANNER_ALERT_CATEGORIES] },
+    nowMs,
+    null,
+  );
+  const disruptions: PlannerDisruption[] = [];
+
+  for (const row of rows) {
+    if (row.category !== 'breakdown' && row.category !== 'delay_detour') {
+      continue;
+    }
+    if (!isIncidentActive(row.status, row.expires_at, nowMs)) {
+      continue;
+    }
+    disruptions.push({
+      incidentId: row.id,
+      category: row.category,
+      line: row.line,
+      stopGroupId: row.stop_group_id,
+      stopName: row.stop_name,
+      confirmed: isDisruptionConfirmed(row.confirms, row.rejects),
+      expiresAt: formatWarsawIso(row.expires_at),
+      expiresAtMs: row.expires_at,
+    });
+  }
+
+  return disruptions;
 }
 
 /**

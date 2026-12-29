@@ -124,6 +124,22 @@ export type RideLeg = z.infer<typeof RideLegSchema>;
 export const LegSchema = z.discriminatedUnion('kind', [WalkLegSchema, RideLegSchema]);
 export type Leg = z.infer<typeof LegSchema>;
 
+export const PLANNER_ALERT_CATEGORIES = ['breakdown', 'delay_detour'] as const;
+export const PlannerAlertCategorySchema = z.enum(PLANNER_ALERT_CATEGORIES);
+export type PlannerAlertCategory = z.infer<typeof PlannerAlertCategorySchema>;
+
+// Publiczne utrudnienie przy połączeniu nie może zawierać autora ani głosów per osoba.
+export const JourneyAlertSchema = z.strictObject({
+  incidentId: z.string().min(1),
+  category: PlannerAlertCategorySchema,
+  line: z.string().min(1).nullable(),
+  stopName: z.string().min(1),
+  legIndex: z.number().int().min(0),
+  confirmed: z.boolean(),
+  expiresAt: IsoDateTimeSchema,
+});
+export type JourneyAlert = z.infer<typeof JourneyAlertSchema>;
+
 export const JourneySchema = z.object({
   id: z.string().min(1),
   departAt: IsoDateTimeSchema,
@@ -132,6 +148,7 @@ export const JourneySchema = z.object({
   transfers: z.number().int().min(0),
   walkM: z.number().min(0),
   legs: z.array(LegSchema).min(1),
+  alerts: z.array(JourneyAlertSchema),
 });
 export type Journey = z.infer<typeof JourneySchema>;
 
@@ -373,6 +390,7 @@ export const RefreshedJourneySchema = z.object({
   found: z.boolean(),
   rides: z.array(RefreshedRideSchema.nullable()),
   missedTransferIndex: z.number().int().min(0).nullable(),
+  alerts: z.array(JourneyAlertSchema),
 });
 export type RefreshedJourney = z.infer<typeof RefreshedJourneySchema>;
 

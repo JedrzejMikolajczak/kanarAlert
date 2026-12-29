@@ -570,6 +570,7 @@ describe('T32: planner realtime expected times, overtaking, consistency, and /v1
       found: false,
       rides: [null],
       missedTransferIndex: null,
+      alerts: [],
     });
 
     // 2. T1_0802 łapie +60 s (przyjazd na SB1 08:12:00 + 193 s = 08:15:13 > 08:15:00) -> missedTransferIndex = 0!

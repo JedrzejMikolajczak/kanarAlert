@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { StopDeparturesResponseSchema } from '@kanaralert/shared';
+import {
+  PlanRefreshResponseSchema,
+  PlanResponseSchema,
+  ReportSuggestionsResponseSchema,
+  StopDeparturesResponseSchema,
+} from '@kanaralert/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app';
 import { createManualClock } from '../clock';
@@ -240,6 +245,7 @@ describe('GTFS-RT protobuf decoding and delay lookup rules', () => {
     expect(lookupTripStopStateInSnapshot(snapshot, 'TRIP_DELAYED', 5, nowMs)).toEqual({
       status: 'realtime',
       delayS: 180,
+      sourceStopSequence: 5,
     });
   });
 
@@ -352,6 +358,79 @@ describe('GTFS-RT protobuf decoding and delay lookup rules', () => {
     expect(early.expDepS[1]).toBe(15 * h + 29 * 60);
     expect(early.expArrS[2]).toBe(15 * h + 33 * 60);
     expect(early.expDepS[0]!).toBeLessThanOrEqual(early.expArrS[1]!);
+  });
+
+  it('zeroes negative terminus delay even when first stop_sequence > 0 (e.g. stop_sequence=1, -741 s) while keeping mid-route negative delay', () => {
+    const nowMs = Date.parse('2026-12-16T15:30:00+01:00');
+    const feedTs = Math.floor(nowMs / 1000);
+    const pb = encodeTripUpdatesFeed({
+      timestampS: feedTs,
+      tripUpdates: [
+        // Kurs czekający na pętli z pierwszym przystankiem stop_sequence=1 (jak 1_6318834^N z 2026-12-29)
+        {
+          tripId: 'T_LOOP_SEQ1',
+          stopTimeUpdates: [{ stopSequence: 1, arrivalDelayS: -741 }],
+        },
+        // Kurs z pierwszym przystankiem stop_sequence=1, który jest już w trasie na stop_sequence=2 (-72 s)
+        {
+          tripId: 'T_ROUTE_SEQ2',
+          stopTimeUpdates: [{ stopSequence: 2, arrivalDelayS: -72 }],
+        },
+        // Wielowpisowy kurs: pętla stop_sequence=1 (-741 s -> 0), ale w trasie stop_sequence=3 (-60 s zostaje!)
+        {
+          tripId: 'T_MULTI_SEQ1',
+          stopTimeUpdates: [
+            { stopSequence: 1, arrivalDelayS: -741 },
+            { stopSequence: 3, arrivalDelayS: -60 },
+          ],
+        },
+      ],
+    });
+    const liveSnap = buildLiveDelaySnapshot(decodeTripUpdatesFeed(pb))!;
+    const rtSnap = createRtSnapshotFromLiveSnapshot(liveSnap, 'live:loop-seq1');
+    const originMs = Date.parse('2026-12-16T00:00:00+01:00');
+    const h = 3600;
+    const sched = [15 * h + 45 * 60, 15 * h + 50 * 60, 15 * h + 55 * 60];
+
+    const loopRes = computeTripRtSchedule({
+      tripId: 'T_LOOP_SEQ1',
+      originMs,
+      stopSequences: [1, 2, 3],
+      schedArrS: sched,
+      schedDepS: sched,
+      nowMs,
+      rtSnapshot: rtSnap,
+    });
+    expect(loopRes.applicable).toBe(true);
+    expect(Array.from(loopRes.expDepS)).toEqual(sched);
+    expect(Array.from(loopRes.expArrS)).toEqual(sched);
+    expect(Array.from(loopRes.realtime)).toEqual([1, 1, 1]);
+
+    const midRouteRes = computeTripRtSchedule({
+      tripId: 'T_ROUTE_SEQ2',
+      originMs,
+      stopSequences: [1, 2, 3],
+      schedArrS: sched,
+      schedDepS: sched,
+      nowMs,
+      rtSnapshot: rtSnap,
+    });
+    expect(Array.from(midRouteRes.passed)).toEqual([1, 0, 0]);
+    expect(midRouteRes.expDepS[1]).toBe(sched[1]! - 72);
+    expect(midRouteRes.expArrS[2]).toBe(sched[2]! - 72);
+
+    const multiRes = computeTripRtSchedule({
+      tripId: 'T_MULTI_SEQ1',
+      originMs,
+      stopSequences: [1, 2, 3],
+      schedArrS: sched,
+      schedDepS: sched,
+      nowMs,
+      rtSnapshot: rtSnap,
+    });
+    expect(multiRes.expDepS[0]).toBe(sched[0]);
+    expect(multiRes.expDepS[1]).toBe(sched[1]);
+    expect(multiRes.expArrS[2]).toBe(sched[2]! - 60);
   });
 
   it('expires data strictly after 3 minutes from header.timestamp', () => {
@@ -622,5 +701,225 @@ describe('RT mode: live HTTP service and departures integration', () => {
     expect(await serviceTimeout.refreshOnce()).toBe(false);
     expect(aborted).toBe(true);
     serviceTimeout.stop();
+  });
+
+  it('normalizes negative delay (-741 s) at first stop with stop_sequence=1 identically in planner, refresh, departures, and suggestions while keeping mid-route negative delay', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanaralert-loop-seq1-'));
+    const zipPath = path.join(tmpDir, 'mini.zip');
+    await buildZipFromDir(FICTIONAL_MINI_GTFS_DIR, zipPath);
+
+    const db = openDatabase(':memory:');
+    runMigrations(db);
+    await importGtfsFromZip(db, zipPath);
+
+    // Dodajemy kurs T_LOOP_SEQ1 zaczynający się od stop_sequence = 1 (nie 0!) o 08:15:00 z S1 -> S5,
+    // oraz kurs T_MID_EARLY (też od stop_sequence = 1) o 08:10 z S1 -> 08:16 S3 -> 08:22 S5.
+    db.prepare(
+      `INSERT INTO gtfs_trips (trip_id, route_id, service_id, trip_headsign, direction_id)
+       VALUES
+         ('T_LOOP_SEQ1', 'R2', 'SVC_WEEKDAY', 'Politechnika Pętla Seq1', 0),
+         ('T_MID_EARLY', 'R3', 'SVC_WEEKDAY', 'Politechnika W Trasie', 0)`,
+    ).run();
+    const h = 3600;
+    db.prepare(
+      `INSERT INTO gtfs_stop_times (trip_id, stop_sequence, stop_id, arrival_time_s, departure_time_s, pickup_type, drop_off_type)
+       VALUES
+         ('T_LOOP_SEQ1', 1, 'S1', ?, ?, 0, 0),
+         ('T_LOOP_SEQ1', 2, 'S3', ?, ?, 0, 0),
+         ('T_LOOP_SEQ1', 3, 'S5', ?, ?, 0, 0),
+         ('T_MID_EARLY', 1, 'S1', ?, ?, 0, 0),
+         ('T_MID_EARLY', 2, 'S3', ?, ?, 0, 0),
+         ('T_MID_EARLY', 3, 'S5', ?, ?, 0, 0)`,
+    ).run(
+      8 * h + 15 * 60,
+      8 * h + 15 * 60,
+      8 * h + 21 * 60,
+      8 * h + 21 * 60,
+      8 * h + 27 * 60,
+      8 * h + 27 * 60,
+      8 * h + 1 * 60,
+      8 * h + 1 * 60,
+      8 * h + 14 * 60,
+      8 * h + 14 * 60,
+      8 * h + 20 * 60,
+      8 * h + 20 * 60,
+    );
+
+    const realClock = createManualClock(Date.UTC(2026, 11, 29, 12, 0, 0));
+    const server = await startMockRtServer((_req, res) => {
+      const feedTs = Math.floor(realClock.now() / 1000);
+      const pb = encodeTripUpdatesFeed({
+        timestampS: feedTs,
+        tripUpdates: [
+          // Pojazd czeka na pętli (stop_sequence=1, pierwszy przystanek) z -741 s -> ma być 0!
+          {
+            tripId: 'T_LOOP_SEQ1',
+            stopTimeUpdates: [{ stopSequence: 1, arrivalDelayS: -741 }],
+          },
+          // Pojazd już w trasie (stop_sequence=2, drugi przystanek) z -120 s -> ma zostać -120 s!
+          {
+            tripId: 'T_MID_EARLY',
+            stopTimeUpdates: [{ stopSequence: 2, arrivalDelayS: -120 }],
+          },
+        ],
+      });
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.end(Buffer.from(pb));
+    });
+
+    const liveService = createLiveDelayService({
+      url: server.url,
+      realClock,
+      refreshIntervalMs: 60_000,
+    });
+    expect(await liveService.refreshOnce()).toBe(true);
+
+    // Zegar na 08:03:00:
+    // - T_LOOP_SEQ1 jest rozkładowo o 08:15:00 (+12 min). Bez zerowania -741 s "odjechałby" o 08:02:39!
+    // - T_MID_EARLY ma na S3 (seq 2) rozkładowo 08:14:00, z -120 s -> 08:12:00 (w oknie +10 min!).
+    const appClock = createManualClock(Date.parse('2026-12-16T08:03:00+01:00'));
+    const app = buildApp({
+      config: makeTestConfig({ rtMode: 'live', demoNow: '2026-12-16T08:03:00+01:00' }),
+      clock: appClock,
+      db,
+      logger: false,
+      rtProvider: liveService,
+    });
+
+    cleanups.push(async () => {
+      liveService.stop();
+      await app.close();
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    const getGroup = (stopId: string) =>
+      db
+        .prepare(
+          `SELECT g.id, g.lat, g.lon FROM gtfs_stops s JOIN gtfs_stop_groups g ON g.id = s.group_id WHERE s.stop_id = ?`,
+        )
+        .get(stopId) as { id: string; lat: number; lon: number };
+
+    const grpS1 = getGroup('S1');
+    const grpS3 = getGroup('S3');
+    const grpS5 = getGroup('S5');
+
+    // 1. Odjazdy z S1: T_LOOP_SEQ1 ma expectedAt = 08:15:00, delayS = 0, realtime = true (NIE 08:02:39!)
+    const depRes = await app.inject({
+      method: 'GET',
+      url: `/v1/stops/${grpS1.id}/departures?limit=10`,
+    });
+    expect(depRes.statusCode).toBe(200);
+    const depBody = StopDeparturesResponseSchema.parse(depRes.json());
+    const loopDep = depBody.departures.find((d) => d.headsign === 'Politechnika Pętla Seq1');
+    expect(loopDep).toMatchObject({
+      scheduledAt: '2026-12-16T08:15:00+01:00',
+      expectedAt: '2026-12-16T08:15:00+01:00',
+      delayS: 0,
+      realtime: true,
+    });
+
+    // Odjazdy z S3: T_MID_EARLY w trasie zachowuje -120 s (08:14 -> 08:12)
+    const depS3Res = await app.inject({
+      method: 'GET',
+      url: `/v1/stops/${grpS3.id}/departures?limit=10`,
+    });
+    const depS3Body = StopDeparturesResponseSchema.parse(depS3Res.json());
+    const midDep = depS3Body.departures.find((d) => d.headsign === 'Politechnika W Trasie');
+    expect(midDep).toMatchObject({
+      scheduledAt: '2026-12-16T08:14:00+01:00',
+      expectedAt: '2026-12-16T08:12:00+01:00',
+      delayS: -120,
+      realtime: true,
+    });
+
+    // 2. Planer S1 -> S5 o 08:03: T_LOOP_SEQ1 startuje o 08:15:00 (delayS = 0), NIE znika jako „odjechały o 08:02:39”!
+    const planRes = await app.inject({
+      method: 'POST',
+      url: '/v1/plan',
+      payload: {
+        from: { type: 'stop', stopGroupId: grpS1.id },
+        to: { type: 'stop', stopGroupId: grpS5.id },
+      },
+    });
+    expect(planRes.statusCode).toBe(200);
+    const planBody = PlanResponseSchema.parse(planRes.json());
+    const loopJourney = planBody.journeys.find((j) =>
+      j.legs.some((l) => l.kind === 'ride' && l.ref.tripId === 'T_LOOP_SEQ1'),
+    );
+    expect(loopJourney).toBeDefined();
+    const loopLeg = loopJourney!.legs.find((l) => l.kind === 'ride')!;
+    expect(loopLeg.departAt).toBe('2026-12-16T08:15:00+01:00');
+    expect(loopLeg.arriveAt).toBe('2026-12-16T08:27:00+01:00');
+    expect(loopLeg.delayS).toBe(0);
+    expect(loopLeg.realtime).toBe(true);
+
+    // 3. Plan refresh: T_LOOP_SEQ1 = 08:15 (delayS=0), T_MID_EARLY (S3->S5) = 08:12 (delayS=-120)
+    const refRes = await app.inject({
+      method: 'POST',
+      url: '/v1/plan/refresh',
+      payload: {
+        journeys: [
+          {
+            id: 'j-loop',
+            rides: [
+              {
+                tripId: 'T_LOOP_SEQ1',
+                serviceDate: '2026-12-16',
+                fromStopSequence: 1,
+                toStopSequence: 3,
+              },
+            ],
+          },
+          {
+            id: 'j-mid',
+            rides: [
+              {
+                tripId: 'T_MID_EARLY',
+                serviceDate: '2026-12-16',
+                fromStopSequence: 2,
+                toStopSequence: 3,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(refRes.statusCode).toBe(200);
+    const refBody = PlanRefreshResponseSchema.parse(refRes.json());
+    expect(refBody.journeys[0]!.rides[0]).toMatchObject({
+      departAt: '2026-12-16T08:15:00+01:00',
+      arriveAt: '2026-12-16T08:27:00+01:00',
+      delayS: 0,
+      realtime: true,
+    });
+    expect(refBody.journeys[1]!.rides[0]).toMatchObject({
+      departAt: '2026-12-16T08:12:00+01:00',
+      arriveAt: '2026-12-16T08:18:00+01:00',
+      delayS: -120,
+      realtime: true,
+    });
+
+    // 4. Podpowiedzi (/v1/report-suggestions) na S1 o 08:03:
+    // T_LOOP_SEQ1 (08:15 = +12 min > +10 min) NIE może wskoczyć w okno [-3, +10] przez -741 s!
+    const sugS1Res = await app.inject({
+      method: 'POST',
+      url: '/v1/report-suggestions',
+      payload: { lat: grpS1.lat, lon: grpS1.lon },
+    });
+    expect(sugS1Res.statusCode).toBe(200);
+    const sugS1Body = ReportSuggestionsResponseSchema.parse(sugS1Res.json());
+    expect(sugS1Body.lines.some((l) => l.headsign === 'Politechnika Pętla Seq1')).toBe(false);
+
+    // Natomiast na S3 o 08:03: T_MID_EARLY w trasie (08:14 - 2 min = 08:12 = +9 min <= +10 min) JEST podpowiadany!
+    const sugS3Res = await app.inject({
+      method: 'POST',
+      url: '/v1/report-suggestions',
+      payload: { lat: grpS3.lat, lon: grpS3.lon },
+    });
+    expect(sugS3Res.statusCode).toBe(200);
+    const sugS3Body = ReportSuggestionsResponseSchema.parse(sugS3Res.json());
+    expect(sugS3Body.lines.some((l) => l.headsign === 'Politechnika W Trasie')).toBe(true);
   });
 });

@@ -20,6 +20,7 @@ import {
   IncidentsQuerySchema,
   IncidentsResponseSchema,
   IsoDateTimeSchema,
+  JourneyAlertSchema,
   LatLonSchema,
   LinesResponseSchema,
   LoginResponseSchema,
@@ -172,6 +173,42 @@ describe('contracts and privacy', () => {
 
     expect(IncidentSchema.safeParse(withAuthor).success).toBe(false);
     expect(AdminIncidentSchema.safeParse(withAuthor).success).toBe(true);
+  });
+
+  it('validates JourneyAlertSchema strictly: allows breakdown/delay_detour, rejects ticket_control and author/vote fields', () => {
+    const validAlert = {
+      incidentId: 'inc-10',
+      category: 'breakdown' as const,
+      line: '13',
+      stopName: 'Politechnika',
+      legIndex: 0,
+      confirmed: true,
+      expiresAt: '2026-12-16T16:10:00+01:00',
+    };
+    expect(JourneyAlertSchema.safeParse(validAlert).success).toBe(true);
+    expect(
+      JourneyAlertSchema.safeParse({
+        ...validAlert,
+        category: 'delay_detour',
+        line: null,
+        confirmed: false,
+      }).success,
+    ).toBe(true);
+
+    // ticket_control ani pozostałe kategorie nigdy nie przechodzą przez schemat alertów planera
+    expect(
+      JourneyAlertSchema.safeParse({ ...validAlert, category: 'ticket_control' }).success,
+    ).toBe(false);
+    expect(JourneyAlertSchema.safeParse({ ...validAlert, category: 'crowding' }).success).toBe(
+      false,
+    );
+
+    // Brak danych autora i głosów per osoba (strictObject)
+    expect(JourneyAlertSchema.safeParse({ ...validAlert, author: { id: 'u1' } }).success).toBe(
+      false,
+    );
+    expect(JourneyAlertSchema.safeParse({ ...validAlert, confirms: 2 }).success).toBe(false);
+    expect(JourneyAlertSchema.safeParse({ ...validAlert, userId: 'u1' }).success).toBe(false);
   });
 
   it('accepts ISO 8601 datetime with offset and rejects datetime without timezone', () => {

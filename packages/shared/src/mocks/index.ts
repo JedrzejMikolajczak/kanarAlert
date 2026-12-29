@@ -242,6 +242,7 @@ export const mockPlan: PlanResponse = {
           ],
         },
       ],
+      alerts: [],
     },
     // 2. Połączenie punktualne na żywo z przesiadką: Politechnika -> Rondo Kaponiera (5) -> Os. Sobieskiego (15)
     {
@@ -345,6 +346,17 @@ export const mockPlan: PlanResponse = {
           ],
         },
       ],
+      alerts: [
+        {
+          incidentId: 'inc-03',
+          category: 'delay_detour',
+          line: '15',
+          stopName: 'Most Teatralny',
+          legIndex: 2,
+          confirmed: false,
+          expiresAt: '2026-12-16T16:00:00+01:00',
+        },
+      ],
     },
     // 3. Połączenie z samego rozkładu (brak danych na żywo): Politechnika -> Os. Sobieskiego (tramwaj 16)
     {
@@ -405,6 +417,7 @@ export const mockPlan: PlanResponse = {
           ],
         },
       ],
+      alerts: [],
     },
   ],
 };
@@ -454,6 +467,7 @@ export const mockPlanRefresh: PlanRefreshResponse = {
         },
       ],
       missedTransferIndex: null,
+      alerts: [],
     },
     {
       id: 'journey-transfer-5-15',
@@ -520,6 +534,17 @@ export const mockPlanRefresh: PlanRefreshResponse = {
         },
       ],
       missedTransferIndex: 0,
+      alerts: [
+        {
+          incidentId: 'inc-03',
+          category: 'delay_detour',
+          line: '15',
+          stopName: 'Most Teatralny',
+          legIndex: 1,
+          confirmed: false,
+          expiresAt: '2026-12-16T16:00:00+01:00',
+        },
+      ],
     },
   ],
 };

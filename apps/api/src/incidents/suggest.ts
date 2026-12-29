@@ -5,7 +5,7 @@ import type {
   SuggestedLine,
 } from '@kanaralert/shared';
 import type Database from 'better-sqlite3';
-import { defaultGetTripStopDelay, type GetTripStopDelay } from '../gtfs/departures';
+import type { GetTripStopDelay } from '../gtfs/departures';
 import {
   getActiveServiceIds,
   serviceDayOriginUtcMs,
@@ -13,6 +13,14 @@ import {
 } from '../gtfs/importHelpers';
 import { compareLineNamesNatural } from '../gtfs/lines';
 import { findNearbyStops } from '../gtfs/stops';
+import {
+  computeTripRtSchedule,
+  createRtSnapshotFromGetDelay,
+  EMPTY_RT_SNAPSHOT,
+  type ComputedTripRtSchedule,
+  type RtDelayProvider,
+  type RtSnapshot,
+} from '../rt';
 
 export const SUGGEST_MAX_RADIUS_M = 300;
 export const SUGGEST_PAST_WINDOW_MS = 3 * 60_000;
@@ -34,6 +42,7 @@ const REALTIME_LOOKAHEAD_SECONDS = 300;
  * Górna granica sekund od początku dnia rozkładowego dla kursów z dnia poprzedniego.
  */
 const MAX_PREV_DAY_DEPARTURE_S = 36 * 3600;
+const SQLITE_IN_CHUNK_SIZE = 500;
 
 interface RawSuggestionDepartureRow {
   trip_id: string;
@@ -42,6 +51,18 @@ interface RawSuggestionDepartureRow {
   stop_headsign: string | null;
   trip_headsign: string;
   route_short_name: string;
+}
+
+interface RawTripStopTimeRow {
+  trip_id: string;
+  stop_sequence: number;
+  arrival_time_s: number;
+  departure_time_s: number;
+}
+
+interface SuggestionTripScheduleEntry {
+  seqToIndex: Map<number, number>;
+  rt: ComputedTripRtSchedule;
 }
 
 interface SuggestionDepartureCandidate {
@@ -147,6 +168,82 @@ export function compareSuggestionCandidates(
 export interface GetReportSuggestionsOptions {
   nowMs: number;
   getDelay?: GetTripStopDelay;
+  rtProvider?: RtDelayProvider;
+  rtSnapshot?: RtSnapshot;
+}
+
+function resolveSuggestionsRtSnapshot(options: GetReportSuggestionsOptions): RtSnapshot {
+  if (options.rtSnapshot) {
+    return options.rtSnapshot;
+  }
+  if (options.rtProvider) {
+    return options.rtProvider.getSnapshot();
+  }
+  if (options.getDelay) {
+    return createRtSnapshotFromGetDelay(options.getDelay);
+  }
+  return EMPTY_RT_SNAPSHOT;
+}
+
+function loadSuggestionTripRtSchedules(
+  db: Database.Database,
+  tripIds: readonly string[],
+  originMs: number,
+  nowMs: number,
+  rtSnapshot: RtSnapshot,
+): Map<string, SuggestionTripScheduleEntry> {
+  const result = new Map<string, SuggestionTripScheduleEntry>();
+  if (tripIds.length === 0 || !rtSnapshot.hasData) {
+    return result;
+  }
+
+  const byTrip = new Map<
+    string,
+    { stopSequences: number[]; schedArrS: number[]; schedDepS: number[] }
+  >();
+
+  for (let start = 0; start < tripIds.length; start += SQLITE_IN_CHUNK_SIZE) {
+    const chunk = tripIds.slice(start, start + SQLITE_IN_CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const rows = db
+      .prepare(
+        `SELECT trip_id, stop_sequence, arrival_time_s, departure_time_s
+         FROM gtfs_stop_times
+         WHERE trip_id IN (${placeholders})
+         ORDER BY trip_id ASC, stop_sequence ASC`,
+      )
+      .all(...chunk) as RawTripStopTimeRow[];
+
+    for (const row of rows) {
+      let bucket = byTrip.get(row.trip_id);
+      if (!bucket) {
+        bucket = { stopSequences: [], schedArrS: [], schedDepS: [] };
+        byTrip.set(row.trip_id, bucket);
+      }
+      bucket.stopSequences.push(row.stop_sequence);
+      bucket.schedArrS.push(row.arrival_time_s);
+      bucket.schedDepS.push(row.departure_time_s);
+    }
+  }
+
+  for (const [tripId, data] of byTrip) {
+    const rt = computeTripRtSchedule({
+      tripId,
+      originMs,
+      stopSequences: data.stopSequences,
+      schedArrS: data.schedArrS,
+      schedDepS: data.schedDepS,
+      nowMs,
+      rtSnapshot,
+    });
+    const seqToIndex = new Map<number, number>();
+    for (let i = 0; i < data.stopSequences.length; i += 1) {
+      seqToIndex.set(data.stopSequences[i]!, i);
+    }
+    result.set(tripId, { seqToIndex, rt });
+  }
+
+  return result;
 }
 
 /**
@@ -181,10 +278,10 @@ export function getReportSuggestions(
     lines: nearest.lines,
   };
 
-  const getDelay = options.getDelay ?? defaultGetTripStopDelay;
-  const hasCustomDelayProvider = options.getDelay !== undefined;
-  const extraLookbackMs = hasCustomDelayProvider ? REALTIME_LOOKBACK_SECONDS * 1000 : 0;
-  const extraLookaheadMs = hasCustomDelayProvider ? REALTIME_LOOKAHEAD_SECONDS * 1000 : 0;
+  const rtSnapshot = resolveSuggestionsRtSnapshot(options);
+  const hasRt = rtSnapshot.hasData;
+  const extraLookbackMs = hasRt ? REALTIME_LOOKBACK_SECONDS * 1000 : 0;
+  const extraLookaheadMs = hasRt ? REALTIME_LOOKAHEAD_SECONDS * 1000 : 0;
 
   const windowStartMs = options.nowMs - SUGGEST_PAST_WINDOW_MS;
   const windowEndMs = options.nowMs + SUGGEST_FUTURE_WINDOW_MS;
@@ -215,10 +312,44 @@ export function getReportSuggestions(
     }
 
     const rows = queryWindowDepartures(db, stop.id, serviceIds, queryMinS, cappedMaxS);
+    if (rows.length === 0) {
+      return;
+    }
+
+    const rtTripIds: string[] = [];
+    if (hasRt) {
+      const seen = new Set<string>();
+      for (const row of rows) {
+        if (!seen.has(row.trip_id) && rtSnapshot.hasTripUpdate(row.trip_id)) {
+          seen.add(row.trip_id);
+          rtTripIds.push(row.trip_id);
+        }
+      }
+    }
+
+    const tripSchedules = loadSuggestionTripRtSchedules(
+      db,
+      rtTripIds,
+      originMs,
+      options.nowMs,
+      rtSnapshot,
+    );
+
     for (const row of rows) {
-      const scheduledAtMs = originMs + row.departure_time_s * 1000;
-      const delayS = getDelay(row.trip_id, row.stop_sequence);
-      const expectedAtMs = delayS !== null ? scheduledAtMs + delayS * 1000 : scheduledAtMs;
+      let expectedAtMs = originMs + row.departure_time_s * 1000;
+      const schedule = tripSchedules.get(row.trip_id);
+      if (schedule && schedule.rt.applicable) {
+        if (schedule.rt.canceled) {
+          continue;
+        }
+        const idx = schedule.seqToIndex.get(row.stop_sequence);
+        if (idx !== undefined) {
+          if (schedule.rt.skipped[idx] === 1) {
+            continue;
+          }
+          expectedAtMs = originMs + schedule.rt.expDepS[idx]! * 1000;
+        }
+      }
 
       if (expectedAtMs < windowStartMs || expectedAtMs > windowEndMs) {
         continue;

@@ -1,3 +1,13 @@
+export {
+  buildDisruptionAvoidanceOverlay,
+  computeJourneyAlertsForPlannerJourney,
+  hasConfirmedLineDisruption,
+  isStopVisitWithinDisruptionWindow,
+  matchDisruptionsForTripRide,
+  sortJourneyAlerts,
+  type AvoidanceOverlayResult,
+  type MatchDisruptionsForTripRideInput,
+} from './disruptions';
 export { buildPlannerGraph, querySpatialGrid } from './graph';
 export {
   loadPlannerGraphFromDb,

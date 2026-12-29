@@ -442,6 +442,9 @@ export function buildPlannerGraph(network: RawPlannerNetwork): PlannerGraph {
   const tripRouteIdx = new Int32Array(totalTrips);
   const tripHeadsign: string[] = new Array(totalTrips);
   const tripShapeId: Array<string | null> = new Array(totalTrips);
+  const tripPatternIdx = new Int32Array(totalTrips);
+  const tripLocalIdxInPattern = new Int32Array(totalTrips);
+  const tripKeyToGlobalIdx = new Map<string, number>();
 
   const stopPatternEntries: Array<Array<{ patternIdx: number; pos: number }>> = Array.from(
     { length: stopCount },
@@ -482,6 +485,9 @@ export function buildPlannerGraph(network: RawPlannerNetwork): PlannerGraph {
       tripRouteIdx[globalTripIdx] = nt.routeIdx;
       tripHeadsign[globalTripIdx] = nt.trip.headsign;
       tripShapeId[globalTripIdx] = nt.trip.shapeId;
+      tripPatternIdx[globalTripIdx] = p;
+      tripLocalIdxInPattern[globalTripIdx] = t;
+      tripKeyToGlobalIdx.set(`${nt.trip.tripId}\0${nt.trip.serviceDate}`, globalTripIdx);
 
       const base = pTimeCursor + t * sCount;
       for (let i = 0; i < sCount; i += 1) {
@@ -546,6 +552,9 @@ export function buildPlannerGraph(network: RawPlannerNetwork): PlannerGraph {
     tripRouteIdx,
     tripHeadsign,
     tripShapeId,
+    tripPatternIdx,
+    tripLocalIdxInPattern,
+    tripKeyToGlobalIdx,
     patternCount,
     patternStopOffset,
     patternStopCount,

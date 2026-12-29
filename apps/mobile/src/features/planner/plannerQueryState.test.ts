@@ -47,6 +47,7 @@ const JOURNEY_A: Journey = {
       path: [],
     },
   ],
+  alerts: [],
 };
 
 const JOURNEY_B: Journey = {

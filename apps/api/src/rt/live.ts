@@ -42,11 +42,17 @@ export interface LiveDelaySnapshot {
 
 /**
  * Normalizuje opóźnienie z GTFS-RT zgodnie z pułapkami z sekcji 5:
- * - pułapka 4: pojazd na pętli (`stop_sequence = 0`) z ujemnym opóźnieniem to `0`,
- * - zwykłe ujemne opóźnienie w trasie (`stop_sequence > 0`) zostaje bez zmian.
+ * - pułapka 4: pojazd na pętli (pierwszy przystanek kursu — domyślnie `stop_sequence = 0`,
+ *   a w `computeTripRtSchedule` każdy pierwszy przystanek kursu niezależnie od numeru `stop_sequence`)
+ *   z ujemnym opóźnieniem to `0`,
+ * - zwykłe ujemne opóźnienie w trasie (na dalszym przystanku) zostaje bez zmian.
  */
-export function normalizeLiveDelay(stopSequence: number, delayS: number): number {
-  if (stopSequence === 0 && delayS < 0) {
+export function normalizeLiveDelay(
+  stopSequence: number,
+  delayS: number,
+  firstStopSequence: number = 0,
+): number {
+  if (stopSequence <= firstStopSequence && delayS < 0) {
     return 0;
   }
   return delayS;
@@ -162,7 +168,9 @@ function lookupTripStopStateInLiveUpdate(
     if (stopSequence < only.stopSequence) {
       return PASSED_RT_STATE;
     }
-    return only.delayS !== null ? { status: 'realtime', delayS: only.delayS } : SCHEDULED_RT_STATE;
+    return only.delayS !== null
+      ? { status: 'realtime', delayS: only.delayS, sourceStopSequence: only.stopSequence }
+      : SCHEDULED_RT_STATE;
   }
 
   // Najpierw sprawdź dokładny wpis SKIPPED dla tego przystanku.
@@ -184,7 +192,7 @@ function lookupTripStopStateInLiveUpdate(
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i]!;
     if (entry.stopSequence <= stopSequence && !entry.skipped && entry.delayS !== null) {
-      return { status: 'realtime', delayS: entry.delayS };
+      return { status: 'realtime', delayS: entry.delayS, sourceStopSequence: entry.stopSequence };
     }
   }
 

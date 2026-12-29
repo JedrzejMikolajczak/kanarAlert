@@ -268,8 +268,13 @@ type Leg =
       delayS: number | null; realtime: boolean; ref: RideRef;
       stops: { name: string; at: string; scheduledAt: string }[]; path: LatLon[] }
 
+type JourneyAlert = { incidentId: string; category: 'breakdown' | 'delay_detour';
+                      line: string | null; stopName: string; legIndex: number;
+                      confirmed: boolean; expiresAt: string }
+
 type Journey = { id: string; departAt: string; arriveAt: string;
-                 durationS: number; transfers: number; walkM: number; legs: Leg[] }
+                 durationS: number; transfers: number; walkM: number;
+                 legs: Leg[]; alerts: JourneyAlert[] } // legIndex wskazuje indeks w legs
 
 type RefreshedRide = { ref: RideRef; departAt: string; arriveAt: string;
                        scheduledDepartAt: string; scheduledArriveAt: string;
@@ -278,7 +283,8 @@ type RefreshedRide = { ref: RideRef; departAt: string; arriveAt: string;
 
 type RefreshedJourney = { id: string; found: boolean;
                           rides: (RefreshedRide | null)[];
-                          missedTransferIndex: number | null }
+                          missedTransferIndex: number | null;
+                          alerts: JourneyAlert[] } // legIndex wskazuje indeks w rides
 
 type Departure = { line: string; mode: 'tram' | 'bus'; headsign: string;
                    scheduledAt: string; expectedAt: string;
@@ -365,7 +371,7 @@ Czasy w bazie: epoch w milisekundach. Tabele GTFS mają przedrostek `gtfs_` i s�
 1. `getGTFSFile` bez parametru zwraca **najnowsze** archiwum, które może obowiązywać dopiero od jutra [SPRAWDŹ]. Zawsze wybieraj plik po zakresie dat i potwierdź go w `calendar.txt` / `feed_info.txt` (w `20261215_20261223.zip` oba pliki mają zakres `20261215`–`20261223`, a `calendar_dates.txt` ma 0 wierszy).
 2. `trip_id` z danych na żywo pasują tylko do archiwum obowiązującego danego dnia. **W trybie demo prawdziwe dane na żywo są bezużyteczne**, stąd `RT_MODE=simulated`.
 3. `trip_updates.pb` podaje dla kursu jeden wpis z `stop_sequence` i `arrival.delay`, bez `stop_id` [SPRAWDŹ]. Opóźnienie przenosi się na dalsze przystanki.
-4. Pojazd czekający na pętli ma `stop_sequence = 0` i duże **ujemne** opóźnienie [SPRAWDŹ]. Traktuj je jako 0, inaczej odjazdy zbiją się wokół „teraz”.
+4. Pojazd czekający na pętli ma duże **ujemne** opóźnienie na **pierwszym przystanku kursu** — zwykle `stop_sequence = 0`, ale dla części kursów pierwszy przystanek ma `stop_sequence > 0` (np. `1_6318834^N` w danych z 2026-12-29: −741 s na `stop_sequence = 1`). Traktuj ujemne opóźnienie na pierwszym przystanku kursu (wraz z jego przeniesieniem na dalsze przystanki) jako 0, inaczej odjazdy zbiją się wokół „teraz”; ujemne opóźnienie zgłoszone w trasie zostaje bez zmian.
 5. Godziny w GTFS przekraczają 24:00 (w `20261215_20261223.zip` aż do `30:32:00`). Licz je od „południe minus 12 h” dnia kursowania i uwzględniaj kursy z poprzedniego dnia.
 6. W archiwum nie ma `transfers.txt`, więc przesiadki piesze liczymy sami. `shapes.txt` istnieje (100% pokrycia kursów), ale brak kolumny `shape_dist_traveled`.
 7. Nazwa przystanku nie jest unikalna (4 nazwy mają słupki oddalone o > 500 m, maks. 943,6 m). Grupuj po nazwie **i** odległości do 500 m. Id grupy musi być deterministyczne.
@@ -838,7 +844,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T30 | Planuj: świeże położenie i godziny | T26 | DONE | Gemini / Claude |
 | T31 | Mapa i Zgłoś: aktualny przystanek | T28 | DONE | Gemini / Claude |
 | T32 | Planer: przewidywane godziny (API) | T13, T25 | DONE | Gemini / Claude |
-| T33 | Planer: awarie i objazdy (API) | T32 | TODO | |
+| T33 | Planer: awarie i objazdy (API) | T32 | DONE | Gemini / Claude |
 | T34 | Planuj i podróż: godziny na żywo | T33, T35 | TODO | |
 | T35 | Mapa: moja trasa | T30, T31 | DONE | Gemini / Claude |
 | T36 | Domknięcie: smoke, scenariusz, README | T34 | TODO | |
@@ -1082,3 +1088,9 @@ Zrobione: `POST /v1/plan` szuka na przewidywanych godzinach (nakładka RT na gra
 Sprawdzone: `npm ci && npm run check` → 0 (435/435, już po złączeniu z T35), `realtime.test.ts` (w tym stabilne `id`) i `npm run smoke` → PASS; własna wyrocznia z tabel GTFS na pełnym archiwum demo: 640 zapytań z opóźnieniami, odwołaniami, pominiętymi przystankami i wyprzedzaniem → 0 różnic w czasie przyjazdu, 7179 odcinków z refresh identycznych z planem, Odjazdy 283/283; RT wyłączone vs `main` 320 zapytań → 0 różnic; zapytania na jutro → 0 odcinków na żywo; p95 `executePlan` ok. 21 ms; tryb `live` 2026-12-29 (serwer, `20261227_20261229.zip`): 434/434 kursów z `trip_updates.pb` w archiwum (433 aktywne dziś), 297/297 `found`, Odjazdy 55/55, p95 HTTP ok. 9 ms.
 Odstępstwa od planu: jedna linia w `apps/api/src/server.ts` (przekazanie `rtProvider`), poza polem „Pliki”.
 Następny agent musi wiedzieć: T34: `missedTransferIndex` bierz pod uwagę tylko dla przesiadek jeszcze przed pasażerem. Serwer nie pamięta historii, więc może błędnie wskazać przesiadkę już odbytą: przy 3–4 przejazdach, gdy wcześniejszy kurs skończył trasę i wrócił do rozkładu, albo gdy opóźnienie pojazdu urosło po wysiadce. Po zakończeniu kursu refresh pokazuje rozkład (`realtime: false`), więc nie nadpisuj nim już przebytych odcinków. `stop_sequence = 0` z ujemnym opóźnieniem jest celowo zerowane (pułapka 4).
+
+### 2026-12-29 · T33 · Gemini, review: Claude
+Zrobione: `/v1/plan` i `/v1/plan/refresh` zwracają `alerts` ze zgłoszeń o awariach i objazdach (nigdy kontroli); potwierdzone utrudnienie na linii daje objazd i przesuwa dotknięte połączenie na koniec listy bez ukrywania go; ujemne opóźnienie na pierwszym przystanku kursu to 0 także przy `stop_sequence > 0`.
+Sprawdzone: `npm ci && npm run check` (447 testów), `npm run smoke` x2, testy `disruptions.test.ts` i `rt.test.ts` (22), własny skrypt na pełnym GTFS: oba przypadki z rundy 1 (linie 16 i 13) oraz 200 losowych par z potwierdzoną awarią: 0 błędów kolejności, 0 różnic od `ticket_control`, 0 braków dotkniętego połączenia, gdy przejazd mieści się w czasie ważności zgłoszenia, 0 wycieków autora, p95 ok. 27 ms.
+Odstępstwa od planu: trzy linie w `apps/api/src/incidents/routes.ts` (przekazanie `rtProvider` do podpowiedzi).
+Następny agent musi wiedzieć: `alert.legIndex` w `/v1/plan` to indeks w `legs` (z pieszymi), a w `/v1/plan/refresh` indeks w `rides`, więc T34 musi go przemapować; przy potwierdzonej awarii najwcześniejsze niezdominowane dotknięte połączenie ma zarezerwowane miejsce na końcu limitu 5.

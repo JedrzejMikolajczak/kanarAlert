@@ -4,6 +4,7 @@ import {
   PlanRefreshBodySchema,
   haversine,
   type Journey,
+  type JourneyAlert,
   type LatLon,
   type Leg,
   type PlaceInput,
@@ -19,6 +20,7 @@ import { AppError, parseOrThrow } from '../appErrors';
 import { formatWarsawIso } from '../clock';
 import { toWarsawGtfsDate } from '../gtfs/importHelpers';
 import { getStopGroupById } from '../gtfs/stops';
+import { listActivePlannerDisruptions } from '../incidents/service';
 import {
   createRtProviderFromGetDelay,
   EMPTY_RT_SNAPSHOT,
@@ -27,6 +29,11 @@ import {
   type RtDelayProvider,
   type RtSnapshot,
 } from '../rt';
+import {
+  buildDisruptionAvoidanceOverlay,
+  computeJourneyAlertsForPlannerJourney,
+  hasConfirmedLineDisruption,
+} from './disruptions';
 import { loadPlannerGraphFromDb } from './loader';
 import { buildPlannerOverlay, type PlannerOverlay } from './overlay';
 import { planRoutes } from './raptor';
@@ -775,6 +782,7 @@ function buildWalkOnlyJourney(
     transfers: 0,
     walkM: metrics.distanceM,
     legs: [leg],
+    alerts: [],
   };
 }
 
@@ -861,6 +869,7 @@ function mapRideLeg(leg: PlannerRideLeg, db: Database.Database, cache: PlannerCa
 
 function mapPlannerJourneyToApi(
   journey: PlannerJourney,
+  alerts: JourneyAlert[],
   graph: PlannerGraph,
   db: Database.Database,
   cache: PlannerCache,
@@ -891,6 +900,7 @@ function mapPlannerJourneyToApi(
     transfers: journey.transfers,
     walkM: journey.walkM,
     legs,
+    alerts,
   };
 }
 
@@ -982,36 +992,116 @@ export async function executePlan(
   const graph = await cache.getGraph(db, serviceDate);
   const overlay = cache.getOverlay(graph, rtSnapshot, nowMs);
 
-  const transitRaw = collectTransitJourneys(
-    graph,
-    fromPlace.endpoint,
-    toPlace.endpoint,
-    departAtMs,
-    overlay,
-  );
+  // Jedna lista aktywnych utrudnień (`breakdown` / `delay_detour`, nigdy `ticket_control`) i jedno `nowMs` na żądanie.
+  const disruptions = listActivePlannerDisruptions(db, nowMs);
   const maxTransit = walkOnlyJourney ? MAX_JOURNEYS - 1 : MAX_JOURNEYS;
-  const selectedTransit = transitRaw.slice(0, maxTransit);
 
-  const apiJourneys: Journey[] = selectedTransit.map((journey) =>
-    mapPlannerJourneyToApi(journey, graph, db, cache, fromPlace, toPlace),
+  const { overlay: avoidanceOverlay, hasBlockedTrips } = buildDisruptionAvoidanceOverlay(
+    graph,
+    overlay,
+    disruptions,
+    nowMs,
+  );
+
+  let cleanSelected: Array<{ journey: PlannerJourney; alerts: JourneyAlert[] }>;
+  let affectedSelected: Array<{ journey: PlannerJourney; alerts: JourneyAlert[] }> = [];
+
+  if (!hasBlockedTrips) {
+    const transitRaw = collectTransitJourneys(
+      graph,
+      fromPlace.endpoint,
+      toPlace.endpoint,
+      departAtMs,
+      overlay,
+    );
+    cleanSelected = transitRaw.slice(0, maxTransit).map((journey) => ({
+      journey,
+      alerts: computeJourneyAlertsForPlannerJourney(journey, graph, overlay, disruptions, nowMs),
+    }));
+  } else {
+    // Wyznaczamy równolegle czyste objazdy (bez potwierdzonych utrudnień) oraz pełne wyniki bazowe,
+    // aby potwierdzona awaria przesuwała dotknięte połączenie za czyste, ale go nie ukrywała (sekcja 5).
+    const cleanTransit = collectTransitJourneys(
+      graph,
+      fromPlace.endpoint,
+      toPlace.endpoint,
+      departAtMs,
+      avoidanceOverlay,
+    );
+    const normalTransit = collectTransitJourneys(
+      graph,
+      fromPlace.endpoint,
+      toPlace.endpoint,
+      departAtMs,
+      overlay,
+    );
+
+    const cleanPool: PlannerJourney[] = [...cleanTransit];
+    const affectedPool: PlannerJourney[] = [];
+
+    for (let i = 0; i < normalTransit.length; i += 1) {
+      const j = normalTransit[i]!;
+      const jAlerts = computeJourneyAlertsForPlannerJourney(j, graph, overlay, disruptions, nowMs);
+      if (hasConfirmedLineDisruption(jAlerts)) {
+        // Bierzemy dotknięte połączenia z bazowej czołówki (`maxTransit`), żeby nie wypychać czystej piątki
+        // odległym dotkniętym kursem, który bez awarii i tak nie mieściłby się w wynikach.
+        if (i < maxTransit) {
+          affectedPool.push(j);
+        }
+      } else {
+        cleanPool.push(j);
+      }
+    }
+
+    const finalClean = filterAndSortTransitJourneys(cleanPool);
+    const finalAffected = filterAndSortTransitJourneys(affectedPool).filter(
+      (candidate) => !finalClean.some((clean) => isJourneyDominatedBy(candidate, clean)),
+    );
+
+    // Gdy istnieje co najmniej jedno niezdominowane dotknięte połączenie, rezerwujemy dla niego
+    // co najmniej 1 miejsce na końcu limitu `maxTransit` (np. 4 czyste + 1 dotknięte; przy wariancie
+    // pieszym `maxTransit = 4`: 3 czyste + 1 piesze + 1 dotknięte = 5).
+    const reservedForAffected = finalAffected.length > 0 && maxTransit > 0 ? 1 : 0;
+    const cleanLimit = Math.min(finalClean.length, maxTransit - reservedForAffected);
+    cleanSelected = finalClean.slice(0, cleanLimit).map((journey) => ({
+      journey,
+      alerts: computeJourneyAlertsForPlannerJourney(journey, graph, overlay, disruptions, nowMs),
+    }));
+
+    const remaining = maxTransit - cleanSelected.length;
+    if (remaining > 0) {
+      affectedSelected = finalAffected.slice(0, remaining).map((journey) => ({
+        journey,
+        alerts: computeJourneyAlertsForPlannerJourney(journey, graph, overlay, disruptions, nowMs),
+      }));
+    }
+  }
+
+  const compareApiJourneys = (a: Journey, b: Journey): number => {
+    const aDep = Date.parse(a.departAt);
+    const bDep = Date.parse(b.departAt);
+    if (aDep !== bDep) return aDep - bDep;
+    const aArr = Date.parse(a.arriveAt);
+    const bArr = Date.parse(b.arriveAt);
+    if (aArr !== bArr) return aArr - bArr;
+    if (a.transfers !== b.transfers) return a.transfers - b.transfers;
+    if (a.walkM !== b.walkM) return a.walkM - b.walkM;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+
+  const cleanApiJourneys: Journey[] = cleanSelected.map(({ journey, alerts }) =>
+    mapPlannerJourneyToApi(journey, alerts, graph, db, cache, fromPlace, toPlace),
+  );
+  const affectedApiJourneys: Journey[] = affectedSelected.map(({ journey, alerts }) =>
+    mapPlannerJourneyToApi(journey, alerts, graph, db, cache, fromPlace, toPlace),
   );
 
   if (walkOnlyJourney) {
-    apiJourneys.push(walkOnlyJourney);
-    apiJourneys.sort((a, b) => {
-      const aDep = Date.parse(a.departAt);
-      const bDep = Date.parse(b.departAt);
-      if (aDep !== bDep) return aDep - bDep;
-      const aArr = Date.parse(a.arriveAt);
-      const bArr = Date.parse(b.arriveAt);
-      if (aArr !== bArr) return aArr - bArr;
-      if (a.transfers !== b.transfers) return a.transfers - b.transfers;
-      if (a.walkM !== b.walkM) return a.walkM - b.walkM;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
+    cleanApiJourneys.push(walkOnlyJourney);
+    cleanApiJourneys.sort(compareApiJourneys);
   }
 
-  return { journeys: apiJourneys };
+  return { journeys: [...cleanApiJourneys, ...affectedApiJourneys] };
 }
 
 interface AppPlannerRuntime {

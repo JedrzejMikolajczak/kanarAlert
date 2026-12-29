@@ -197,6 +197,7 @@ describe('plannerState', () => {
           path: [],
         },
       ],
+      alerts: [],
     };
 
     const walkThenRideJourney: Journey = {
@@ -240,6 +241,7 @@ describe('plannerState', () => {
           path: [],
         },
       ],
+      alerts: [],
     };
 
     const futureCustomJourney: Journey = {
@@ -274,6 +276,7 @@ describe('plannerState', () => {
           path: [],
         },
       ],
+      alerts: [],
     };
 
     // Sama trasa piesza (lub bez odcinków przejazdu) nigdy nie uruchamia paska

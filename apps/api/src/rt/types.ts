@@ -10,7 +10,7 @@ export const defaultGetTripStopDelay: GetTripStopDelay = () => null;
 
 export type TripStopRtState =
   | { status: 'scheduled' }
-  | { status: 'realtime'; delayS: number }
+  | { status: 'realtime'; delayS: number; sourceStopSequence?: number }
   | { status: 'passed' }
   | { status: 'skipped' }
   | { status: 'canceled' };
