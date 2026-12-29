@@ -210,6 +210,9 @@ Archiwa GTFS ZTM są ważne tylko kilka dni (przykłady z 22.12.2026: `20261215_
 - po restarcie serwera zegar wraca do `DEMO_NOW`, więc stare zgłoszenia miałyby daty z przyszłości. Dlatego start w trybie demo zawsze wykonuje `demo:reset`,
 - przy `DEMO_MODE=0` zegar jest systemowy i potrzebne jest archiwum obejmujące dzisiejszą datę.
 
+### Tryb live [DECYZJA człowieka, 2026-12-29]
+`npm run demo -- --live` uruchamia aplikację na prawdziwych danych: dzisiejszy rozkład ze strony ZTM, `trip_updates.pb`, zegar systemowy i prawdziwe położenie telefonu (`DEMO_MODE=0`, `RT_MODE=live`). Ma osobną bazę `data/live.sqlite`, więc niczego nie zmienia w demo. Nie zawiera zmyślonych zgłoszeń: są tylko te, które dodali ludzie. Domyślny `npm run demo` i scenariusz z sekcji 7 zostają bez zmian i działają bez internetu.
+
 ---
 
 ## 5. Kontrakty
@@ -786,10 +789,23 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
   - [ ] brak sieci zostawia ostatnie godziny z informacją, z kiedy są,
   - [ ] nowa logika ma testy z zegarem podawanym z zewnątrz, zrzuty z symulatora obejrzał reviewer.
 
+#### T37 – Tryb live na prawdziwych danych ZTM
+- **Zależy od:** T29, T33
+- **Pliki:** `scripts/{demo,live}*`, `apps/api/src/{config,server}.ts`, `apps/api/src/db/{seed,liveAccounts}*`, `apps/api/src/rt/**`, `.gitignore`, `.env.example`
+- **Zrób:** `npm run demo -- --live` (także z `--admin`) pobiera archiwum obowiązujące dziś, importuje je do osobnej bazy i uruchamia API z danymi na żywo.
+- **Gotowe, gdy:**
+  - [ ] jedno polecenie na czystym repo kończy się działającą aplikacją: `/v1/config` ma `demoMode: false`, `demoLocation: null` i zakres dat obejmujący dziś, a Odjazdy i planer mają `realtime: true`,
+  - [ ] archiwum wybierane jest po dacie w Warszawie, a gdy pasuje kilka, bierzemy to z najpóźniejszym początkiem; zakres jest potwierdzony w środku pliku; pobrany plik jest używany ponownie, a nowy pobierany dopiero wtedy, gdy stary nie obejmuje dziś lub ZTM wydał nowszy na dziś,
+  - [ ] terminal pokazuje, do kiedy ważny jest rozkład i ile kursów na żywo pasuje do niego; mniej niż 80% daje ostrzeżenie, a po końcu ważności terminal prosi o ponowne uruchomienie,
+  - [ ] brak internetu, zmiana strony ZTM lub uszkodzony plik dają zrozumiały komunikat; gdy zapisany rozkład obejmuje dziś, aplikacja startuje z nim,
+  - [ ] konta z seeda są zakładane raz, bez zmyślonych zgłoszeń i głosów; konta, zgłoszenia i głosy ludzi przetrwają ponowne uruchomienie i wymianę rozkładu,
+  - [ ] `npm run demo` bez `--live` działa jak dotąd: ta sama baza, zegar, zgłoszenia i brak zapytań do internetu, także po wcześniejszym użyciu `--live`,
+  - [ ] testy nie łączą się z internetem.
+
 #### T36 – Domknięcie: smoke, scenariusz i README
-- **Zależy od:** T34
+- **Zależy od:** T34, T37
 - **Pliki:** `scripts/smoke*`, `README.md`, sekcja 7 tego pliku, `apps/api/src/db/seed*`
-- **Zrób:** smoke, scenariusz demo i README obejmują opóźnienia w planerze, utrudnienia i trasę na Mapie. W danych startowych jest potwierdzona awaria, na której widać objazd, i nie psuje ona kroków 1–2.
+- **Zrób:** smoke, scenariusz demo i README obejmują opóźnienia w planerze, utrudnienia i trasę na Mapie. README opisuje też tryb live i jego ograniczenia. W danych startowych jest potwierdzona awaria, na której widać objazd, i nie psuje ona kroków 1–2.
 - **Gotowe, gdy:**
   - [ ] smoke przechodzi dwa razy z rzędu i sprawdza opóźnione połączenie, `/v1/plan/refresh` oraz objazd potwierdzonej awarii,
   - [ ] sekcja 7 i README mówią to samo, a ograniczenia opisują, skąd biorą się godziny i kiedy mogą być niedokładne,
@@ -847,7 +863,8 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T33 | Planer: awarie i objazdy (API) | T32 | DONE | Gemini / Claude |
 | T34 | Planuj i podróż: godziny na żywo | T33, T35 | TODO | |
 | T35 | Mapa: moja trasa | T30, T31 | DONE | Gemini / Claude |
-| T36 | Domknięcie: smoke, scenariusz, README | T34 | TODO | |
+| T36 | Domknięcie: smoke, scenariusz, README | T34, T37 | TODO | |
+| T37 | Tryb live na prawdziwych danych ZTM | T29, T33 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
