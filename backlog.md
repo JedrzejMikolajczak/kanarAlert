@@ -743,13 +743,14 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
 
 #### T33 – Planer: awarie i objazdy ze zgłoszeń (API)
 - **Zależy od:** T32
-- **Pliki:** `apps/api/src/planner/**`, `apps/api/src/incidents/service*`, `apps/api/src/app.ts`, `packages/shared/src/{contracts,mocks}*`, dane testowe w `apps/mobile`, które przestaną się kompilować
+- **Pliki:** `apps/api/src/{planner,rt}/**`, `apps/api/src/incidents/{service,suggest}*`, `apps/api/src/app.ts`, `packages/shared/src/{contracts,mocks}*`, dane testowe w `apps/mobile`, które przestaną się kompilować
 - **Zrób:** połączenia z `/v1/plan` i `/v1/plan/refresh` mają listę utrudnień ze zgłoszeń, a potwierdzone utrudnienie zmienia wyniki według reguł z sekcji 5.
 - **Gotowe, gdy:**
   - [ ] test dowodzi, że `ticket_control` nie zmienia niczego w odpowiedzi planera: ani wyników, ani kolejności, ani utrudnień,
   - [ ] niepotwierdzona awaria daje samo ostrzeżenie, a potwierdzona przesuwa połączenie za te bez utrudnień i dokłada objazd, jeśli istnieje,
   - [ ] zgłoszenie na innej linii, na części trasy, której kurs do wysiadania nie przejeżdża, wygasłe, odrzucone, usunięte lub wycofane nie ma wpływu,
   - [ ] nowe zgłoszenie działa od następnego zapytania, bez restartu,
+  - [ ] pojazd czekający na pętli nie „odjeżdża” przed czasem: ujemne opóźnienie na pierwszym przystanku kursu to 0 także wtedy, gdy ma on `stop_sequence` większe niż 0 (w danych z 2026-12-29 np. −741 s), tak samo w planerze, odświeżaniu, Odjazdach i podpowiedziach,
   - [ ] odpowiedź nie ujawnia autora zgłoszenia, a p95 zapytania pozostaje poniżej 300 ms.
 
 #### T35 – Mapa: moja trasa
