@@ -22,6 +22,16 @@ export {
   type NormalizedStopDelayEntry,
 } from './live';
 export {
+  computeLiveTripMatchStats,
+  formatLiveMatchMessage,
+  formatLiveMatchWarning,
+  formatScheduleExpiredWarning,
+  isScheduleExpired,
+  LIVE_MATCH_WARN_THRESHOLD,
+  loadGtfsTripIdSet,
+  type LiveTripMatchStats,
+} from './matchStats';
+export {
   decodeTripUpdatesFeed,
   encodeTripUpdatesFeed,
   type DecodedStopTimeUpdate,

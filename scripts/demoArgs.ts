@@ -6,6 +6,7 @@ export const DEFAULT_ADMIN_PORT = 5173;
 
 export interface DemoCliOptions {
   readonly admin: boolean;
+  readonly live: boolean;
   readonly help: boolean;
   readonly ip: string | undefined;
   readonly apiPort: number | undefined;
@@ -66,6 +67,7 @@ export function parseDemoArgs(
   env: NodeJS.ProcessEnv = {},
 ): DemoCliOptions {
   let admin = env.npm_config_admin === 'true';
+  let live = env.npm_config_live === 'true';
   let help = false;
   let ip: string | undefined;
   let apiPort = parseOptionalPortEnv(env.npm_config_api_port, '--api-port');
@@ -83,6 +85,14 @@ export function parseDemoArgs(
         throw new Error('Opcja --admin nie przyjmuje wartości.');
       }
       admin = true;
+      continue;
+    }
+
+    if (flag === '--live') {
+      if (inlineValue !== undefined) {
+        throw new Error('Opcja --live nie przyjmuje wartości.');
+      }
+      live = true;
       continue;
     }
 
@@ -133,6 +143,7 @@ export function parseDemoArgs(
 
   return {
     admin,
+    live,
     help,
     ip,
     apiPort,
@@ -194,6 +205,7 @@ export function formatDemoHelp(): string {
     'Automatycznie wykrywa adres IP w sieci lokalnej, tworzy brakujący .env i importuje GTFS.',
     '',
     'Opcje:',
+    '  --live                 uruchamia tryb live na prawdziwych danych ZTM (osobna baza data/live.sqlite)',
     '  --admin                uruchamia dodatkowo panel moderatora (Vite)',
     '  --ip <adres>           ręczny adres IPv4 laptopa w sieci lokalnej (np. 192.168.1.42)',
     `  --api-port <port>      port serwera API (domyślnie PORT z .env lub ${DEFAULT_API_PORT})`,
@@ -204,6 +216,8 @@ export function formatDemoHelp(): string {
     'Przykłady:',
     '  npm run demo',
     '  npm run demo -- --admin',
+    '  npm run demo -- --live',
+    '  npm run demo -- --live --admin',
     '  npm run demo -- --ip 192.168.1.42 --api-port 3001 --app-port 8082',
   ].join('\n');
 }

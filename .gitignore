@@ -8,5 +8,6 @@ coverage/
 .env.*
 !.env.example
 data/*.sqlite*
+data/live/
 .agent/
 .DS_Store

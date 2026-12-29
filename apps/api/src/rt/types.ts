@@ -37,6 +37,8 @@ export interface RtSnapshot {
   getTripStopState(tripId: string, stopSequence: number): TripStopRtState;
   /** Liczbowe opóźnienie w sekundach lub `null` (dla zgodności z prostszymi wywołaniami). */
   getDelay(tripId: string, stopSequence: number): number | null;
+  /** Opcjonalna lista `trip_id` obecnych w tym snapshocie (np. do statystyk dopasowania w trybie live). */
+  getTripIds?(): Iterable<string>;
 }
 
 export const EMPTY_RT_SNAPSHOT: RtSnapshot = {
@@ -45,6 +47,7 @@ export const EMPTY_RT_SNAPSHOT: RtSnapshot = {
   hasTripUpdate: () => false,
   getTripStopState: () => SCHEDULED_RT_STATE,
   getDelay: () => null,
+  getTripIds: () => [],
 };
 
 export interface RtDelayProvider {

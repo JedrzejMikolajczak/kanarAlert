@@ -154,9 +154,10 @@ describe('demoNetwork', () => {
 });
 
 describe('demoArgs', () => {
-  it('parsuje domyślne opcje i flagi CLI', () => {
+  it('parsuje domyślne opcje i flagi CLI (w tym --live i --live --admin)', () => {
     expect(parseDemoArgs([])).toEqual({
       admin: false,
+      live: false,
       help: false,
       ip: undefined,
       apiPort: undefined,
@@ -167,6 +168,7 @@ describe('demoArgs', () => {
     expect(
       parseDemoArgs([
         '--admin',
+        '--live',
         '--ip',
         '192.168.1.50',
         '--api-port=3929',
@@ -176,6 +178,7 @@ describe('demoArgs', () => {
       ]),
     ).toEqual({
       admin: true,
+      live: true,
       help: false,
       ip: '192.168.1.50',
       apiPort: 3929,
@@ -183,9 +186,14 @@ describe('demoArgs', () => {
       adminPort: 5929,
     });
 
-    expect(parseDemoArgs([], { npm_config_admin: 'true' }).admin).toBe(true);
+    expect(parseDemoArgs([], { npm_config_admin: 'true', npm_config_live: 'true' })).toMatchObject({
+      admin: true,
+      live: true,
+    });
+    expect(() => parseDemoArgs(['--live=1'])).toThrow(/nie przyjmuje wartości/);
     expect(parseDemoArgs(['-h']).help).toBe(true);
     expect(formatDemoHelp()).toContain('--admin');
+    expect(formatDemoHelp()).toContain('--live');
   });
 
   it('odrzuca błędny adres --ip, nieznane opcje i złe porty', () => {
@@ -398,6 +406,79 @@ describe('demoProcess', () => {
     expect(secondRun).toContain('SEED_PASSWORD z pliku .env');
     expect(secondRun).not.toContain('kanar-test1234');
     expect(secondRun).not.toContain('Panel moderatora');
+
+    const liveOk = formatDemoSummary({
+      ip: '192.168.1.44',
+      alternatives: [],
+      apiPort: 3937,
+      appPort: 8937,
+      adminEnabled: true,
+      adminPort: 5937,
+      demoMode: false,
+      live: {
+        fileName: '20261227_20261229.zip',
+        validFromIso: '2026-12-27',
+        validToIso: '2026-12-29',
+        dbRelativePath: './data/live.sqlite',
+        rtMatchStats: {
+          matched: 434,
+          total: 434,
+          ratio: 1,
+          percent: 100,
+          lowMatchWarning: false,
+        },
+        rtInitialError: null,
+        warnings: [],
+      },
+      envJustCreated: false,
+      generatedPassword: undefined,
+      apiLogRelativePath: '.agent/demo-api.log',
+      adminLogRelativePath: '.agent/demo-admin.log',
+      isLoopbackIp: false,
+    });
+
+    expect(liveOk).toContain('Tryb live: prawdziwe dane ZTM');
+    expect(liveOk).toContain('2026-12-27');
+    expect(liveOk).toContain('2026-12-29');
+    expect(liveOk).toContain('Kursy na żywo pasujące do rozkładu: 434/434');
+    expect(liveOk).toContain('prawdziwego położenia');
+    expect(liveOk).toContain('1–2 dni');
+    expect(liveOk).toContain('Panel moderatora:   http://localhost:5937');
+    expect(liveOk).not.toContain('poniżej 80%');
+
+    const liveWarn = formatDemoSummary({
+      ip: '192.168.1.44',
+      alternatives: [],
+      apiPort: 3937,
+      appPort: 8937,
+      adminEnabled: false,
+      adminPort: 5173,
+      demoMode: false,
+      live: {
+        fileName: '20261215_20261223.zip',
+        validFromIso: '2026-12-15',
+        validToIso: '2026-12-23',
+        dbRelativePath: './data/live.sqlite',
+        rtMatchStats: {
+          matched: 99,
+          total: 500,
+          ratio: 99 / 500,
+          percent: 20,
+          lowMatchWarning: true,
+        },
+        rtInitialError: null,
+        warnings: ['Brak sieci — użyto zapisanego archiwum.'],
+      },
+      envJustCreated: false,
+      generatedPassword: undefined,
+      apiLogRelativePath: '.agent/demo-api.log',
+      adminLogRelativePath: undefined,
+      isLoopbackIp: false,
+    });
+
+    expect(liveWarn).toContain('99/500');
+    expect(liveWarn).toContain('poniżej 80%');
+    expect(liveWarn).toContain('Brak sieci');
   });
 
   it('formatuje zrozumiały komunikat o zajętym porcie', () => {

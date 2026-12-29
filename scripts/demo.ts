@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createSystemClock } from '../apps/api/src/clock';
+import { toWarsawGtfsDate } from '../apps/api/src/gtfs/importHelpers';
+import type { LiveTripMatchStats } from '../apps/api/src/rt/matchStats';
 import { formatDemoHelp, parseDemoArgs, resolveDemoPorts } from './demoArgs';
 import {
   buildInitialEnvContent,
@@ -16,12 +19,31 @@ import {
 import { isLoopbackIpv4, selectLanIp, type LanIpCandidate } from './demoNetwork';
 import {
   checkPortAvailable,
+  delay,
   formatBusyPortError,
   formatDemoSummary,
   terminateManagedProcesses,
   waitForHttpReady,
   type ManagedProcess,
 } from './demoProcess';
+import {
+  LIVE_DATA_DIR_REL,
+  LIVE_DB_PATH_REL,
+  prepareLiveGtfs,
+  readLiveDbImportedMeta,
+  writeLiveDbImportedMeta,
+  type LiveDbGtfsStatus,
+  type PreparedLiveGtfsResult,
+} from './liveGtfs';
+import {
+  createLineStreamParser,
+  createScheduleValidityWatcher,
+  formatLiveMatchMessage,
+  formatLiveMatchWarning,
+  formatScheduleExpiredWarning,
+  parseApiLiveLogEvent,
+  type ScheduleValidityWatcher,
+} from './liveMonitor';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +53,8 @@ const API_LOG_REL = '.agent/demo-api.log';
 const ADMIN_LOG_REL = '.agent/demo-admin.log';
 const API_READY_TIMEOUT_MS = 45_000;
 const ADMIN_READY_TIMEOUT_MS = 25_000;
+const LIVE_INITIAL_RT_WAIT_MS = 3_000;
+const LIVE_VALIDITY_CHECK_INTERVAL_MS = 60_000;
 
 function resolveBinPath(rootDir: string, binName: string): string {
   const suffix = process.platform === 'win32' ? '.cmd' : '';
@@ -87,6 +111,69 @@ async function checkDatabaseHasGtfs(dbPath: string): Promise<boolean> {
     return hasGtfsData(db);
   } finally {
     db.close();
+  }
+}
+
+async function readLiveDbGtfsStatus(dbPath: string): Promise<LiveDbGtfsStatus | null> {
+  if (dbPath === ':memory:' || !fs.existsSync(dbPath)) {
+    return null;
+  }
+  const { openDatabase, hasGtfsData } = await import('../apps/api/src/db');
+  const db = openDatabase(dbPath);
+  try {
+    if (!hasGtfsData(db)) {
+      return null;
+    }
+    const tableExists = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gtfs_meta'")
+      .get();
+    if (!tableExists) {
+      return null;
+    }
+    const row = db
+      .prepare('SELECT valid_from, valid_to, source_file FROM gtfs_meta WHERE id = 1')
+      .get() as { valid_from: string; valid_to: string; source_file: string | null } | undefined;
+    if (!row) {
+      return null;
+    }
+    const importedMeta = readLiveDbImportedMeta(dbPath);
+    const sourceSha256 =
+      importedMeta &&
+      importedMeta.fileName === row.source_file &&
+      importedMeta.validFromIso === row.valid_from &&
+      importedMeta.validToIso === row.valid_to
+        ? importedMeta.sha256
+        : null;
+    return {
+      hasData: true,
+      validFromIso: row.valid_from,
+      validToIso: row.valid_to,
+      validFromYmd: toWarsawGtfsDate(row.valid_from),
+      validToYmd: toWarsawGtfsDate(row.valid_to),
+      sourceFile: row.source_file,
+      sourceSha256,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+async function importGtfsStrict(input: {
+  readonly rootDir: string;
+  readonly dbPath: string;
+  readonly gtfsZip: string;
+}): Promise<void> {
+  const exitCode = await runGtfsImportSubprocess(input);
+  if (exitCode !== 0) {
+    throw new Error(
+      `Import danych GTFS zakończył się błędem (kod ${exitCode}). Sprawdź archiwum ${input.gtfsZip}.`,
+    );
+  }
+  const hasAfterImport = await checkDatabaseHasGtfs(input.dbPath);
+  if (!hasAfterImport) {
+    throw new Error(
+      `Po imporcie z ${input.gtfsZip} baza (${input.dbPath}) nadal nie zawiera tabel GTFS. Sprawdź zawartość archiwum ZIP.`,
+    );
   }
 }
 
@@ -202,7 +289,17 @@ async function main(): Promise<void> {
 
   const envContent = fs.readFileSync(envPath, 'utf8');
   const parsedFileEnv = parseDotEnv(envContent);
-  const envCheck = inspectEnvConfig(parsedFileEnv, process.env, REPO_ROOT);
+  const effectiveProcessEnv: NodeJS.ProcessEnv = cli.live
+    ? {
+        ...process.env,
+        DEMO_MODE: '0',
+        RT_MODE: 'live',
+        DB_PATH: LIVE_DB_PATH_REL,
+      }
+    : process.env;
+  const envCheck = inspectEnvConfig(parsedFileEnv, effectiveProcessEnv, REPO_ROOT, {
+    requireSeedPassword: cli.live ? true : undefined,
+  });
   if (!envCheck.ok) {
     console.error(`Błąd: ${formatEnvConfigError(envCheck, envPath)}`);
     process.exit(1);
@@ -268,16 +365,40 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // 6. Sprawdzenie bazy i ewentualny automatyczny import GTFS
-  await ensureGtfsReady({
-    rootDir: REPO_ROOT,
-    dbPath: resolvedEnv.dbPath,
-    gtfsZip: resolvedEnv.gtfsZip,
-  });
+  // 6. Sprawdzenie bazy i ewentualny automatyczny import GTFS (lub pobranie z ZTM w trybie --live)
+  const clock = createSystemClock();
+  let liveGtfs: PreparedLiveGtfsResult | null = null;
+  if (cli.live) {
+    const listUrl =
+      process.env.ZTM_GTFS_LIST_URL?.trim() || parsedFileEnv.ZTM_GTFS_LIST_URL?.trim() || undefined;
+    const fileBaseUrl =
+      process.env.ZTM_GTFS_FILE_BASE_URL?.trim() ||
+      parsedFileEnv.ZTM_GTFS_FILE_BASE_URL?.trim() ||
+      undefined;
+
+    liveGtfs = await prepareLiveGtfs({
+      liveDir: path.join(REPO_ROOT, LIVE_DATA_DIR_REL),
+      dbPath: resolvedEnv.dbPath,
+      clock,
+      listUrl,
+      fileBaseUrl,
+      readDbStatus: readLiveDbGtfsStatus,
+      importGtfs: (input) => importGtfsStrict({ rootDir: REPO_ROOT, ...input }),
+      recordImportedMeta: (meta) => writeLiveDbImportedMeta(resolvedEnv.dbPath, meta),
+      onProgress: (message) => console.log(message),
+    });
+  } else {
+    await ensureGtfsReady({
+      rootDir: REPO_ROOT,
+      dbPath: resolvedEnv.dbPath,
+      gtfsZip: resolvedEnv.gtfsZip,
+    });
+  }
 
   // 7. Zarządzanie uruchomionymi procesami i sprzątanie po Ctrl+C / awarii
   const managed: ManagedProcess[] = [];
   const logCollectors: Array<{ close: () => Promise<void> }> = [];
+  let validityWatcher: ScheduleValidityWatcher | null = null;
   let shuttingDown = false;
   let shutdownPromise: Promise<void> | null = null;
 
@@ -286,6 +407,8 @@ async function main(): Promise<void> {
       return shutdownPromise;
     }
     shuttingDown = true;
+    validityWatcher?.stop();
+    validityWatcher = null;
     shutdownPromise = (async () => {
       await terminateManagedProcesses(managed);
       await Promise.all(logCollectors.map((collector) => collector.close()));
@@ -337,14 +460,23 @@ async function main(): Promise<void> {
     logCollectors.push(apiLogs);
 
     const apiServerEntry = path.join(REPO_ROOT, 'apps/api/src/server.ts');
+    const apiEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      PORT: String(ports.apiPort),
+      ...(liveGtfs
+        ? {
+            DEMO_MODE: '0',
+            RT_MODE: 'live',
+            DB_PATH: liveGtfs.dbPath,
+            ...(liveGtfs.zipPath ? { GTFS_ZIP: liveGtfs.zipPath } : {}),
+          }
+        : {}),
+    };
     const apiChild = spawn(process.execPath, ['--import', 'tsx', apiServerEntry], {
       cwd: REPO_ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
-      env: {
-        ...process.env,
-        PORT: String(ports.apiPort),
-      },
+      env: apiEnv,
     });
 
     if (apiChild.pid === undefined) {
@@ -357,7 +489,69 @@ async function main(): Promise<void> {
       detached: process.platform !== 'win32',
     });
 
-    apiChild.stdout?.on('data', (chunk: Buffer) => apiLogs.append(chunk));
+    let liveRtMatchStats: LiveTripMatchStats | null = null;
+    let liveRtInitialError: string | null = null;
+    let summaryPrinted = false;
+    let expiryWarningPrinted = false;
+    let liveRtFirstResolved = false;
+    let resolveLiveRtFirst!: () => void;
+    const liveRtFirstPromise = new Promise<void>((resolve) => {
+      resolveLiveRtFirst = resolve;
+    });
+
+    const markLiveRtFirstDone = (): void => {
+      if (!liveRtFirstResolved) {
+        liveRtFirstResolved = true;
+        resolveLiveRtFirst();
+      }
+    };
+
+    const printScheduleExpiredOnce = (warningMessage: string): void => {
+      if (expiryWarningPrinted) {
+        return;
+      }
+      expiryWarningPrinted = true;
+      console.warn(`\n${warningMessage}`);
+    };
+
+    const liveStdoutParser = liveGtfs
+      ? createLineStreamParser((line) => {
+          const event = parseApiLiveLogEvent(line);
+          if (!event) {
+            return;
+          }
+          if (event.type === 'rt_live_match') {
+            const hadInitialStats = liveRtMatchStats !== null;
+            const prevLowWarning = liveRtMatchStats?.lowMatchWarning ?? false;
+            liveRtMatchStats = event.stats;
+            markLiveRtFirstDone();
+            if (summaryPrinted) {
+              if (!hadInitialStats) {
+                console.log(`\n${formatLiveMatchMessage(event.stats)}`);
+                if (event.stats.lowMatchWarning) {
+                  console.warn(formatLiveMatchWarning(event.stats));
+                }
+              } else if (!prevLowWarning && event.stats.lowMatchWarning) {
+                console.warn(`\n${formatLiveMatchWarning(event.stats)}`);
+              }
+            }
+          } else if (event.type === 'rt_live_fetch_failed') {
+            if (liveRtInitialError === null && liveRtMatchStats === null) {
+              liveRtInitialError = event.reason;
+              markLiveRtFirstDone();
+            }
+          } else if (event.type === 'gtfs_schedule_expired') {
+            if (summaryPrinted) {
+              printScheduleExpiredOnce(formatScheduleExpiredWarning(event.validTo));
+            }
+          }
+        })
+      : null;
+
+    apiChild.stdout?.on('data', (chunk: Buffer) => {
+      apiLogs.append(chunk);
+      liveStdoutParser?.push(chunk);
+    });
     apiChild.stderr?.on('data', (chunk: Buffer) => apiLogs.append(chunk));
 
     let apiExitedEarly = false;
@@ -470,7 +664,11 @@ async function main(): Promise<void> {
       }
     }
 
-    // 10. Podsumowanie przed kodem QR
+    // 10. Podsumowanie przed kodem QR (w trybie live czekamy chwilę na pierwszy wynik dopasowania RT)
+    if (liveGtfs && !liveRtFirstResolved && !shuttingDown && !apiExitedEarly) {
+      await Promise.race([liveRtFirstPromise, delay(LIVE_INITIAL_RT_WAIT_MS)]);
+    }
+
     console.log(
       formatDemoSummary({
         ip: selectedIp,
@@ -480,6 +678,17 @@ async function main(): Promise<void> {
         adminEnabled: cli.admin,
         adminPort: ports.adminPort,
         demoMode: resolvedEnv.demoMode,
+        live: liveGtfs
+          ? {
+              fileName: liveGtfs.fileName,
+              validFromIso: liveGtfs.validFromIso,
+              validToIso: liveGtfs.validToIso,
+              dbRelativePath: LIVE_DB_PATH_REL,
+              rtMatchStats: liveRtMatchStats,
+              rtInitialError: liveRtInitialError,
+              warnings: liveGtfs.warnings,
+            }
+          : undefined,
         envJustCreated,
         generatedPassword,
         apiLogRelativePath: API_LOG_REL,
@@ -487,6 +696,17 @@ async function main(): Promise<void> {
         isLoopbackIp: isLoopbackIpv4(selectedIp),
       }),
     );
+    summaryPrinted = true;
+
+    if (liveGtfs) {
+      validityWatcher = createScheduleValidityWatcher({
+        validToIso: liveGtfs.validToIso,
+        clock,
+        intervalMs: LIVE_VALIDITY_CHECK_INTERVAL_MS,
+        onExpired: (warningMessage) => printScheduleExpiredOnce(warningMessage),
+      });
+      validityWatcher.checkNow();
+    }
 
     // 11. Start Expo z kodem QR i skrótami klawiszowymi w bieżącym terminalu
     const expoBin = resolveBinPath(REPO_ROOT, 'expo');

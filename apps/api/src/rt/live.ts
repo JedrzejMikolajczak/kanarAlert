@@ -270,6 +270,9 @@ export function createRtSnapshotFromLiveSnapshot(
       const state = lookupTripStopStateInLiveUpdate(update, stopSequence);
       return state.status === 'realtime' ? state.delayS : null;
     },
+    getTripIds(): Iterable<string> {
+      return snapshot.byTripId.keys();
+    },
   };
 }
 
@@ -378,7 +381,7 @@ export function createLiveDelayService(options: LiveDelayServiceOptions = {}): L
     consecutiveFailures += 1;
     if (logger && (consecutiveFailures === 1 || reason !== lastErrorKey)) {
       logger.warn(
-        { rtMode: 'live', consecutiveFailures, reason },
+        { event: 'rt_live_fetch_failed', rtMode: 'live', consecutiveFailures, reason },
         'Nie udało się odświeżyć opóźnień GTFS-RT',
       );
     }
@@ -388,7 +391,7 @@ export function createLiveDelayService(options: LiveDelayServiceOptions = {}): L
   const logRecovery = (): void => {
     if (consecutiveFailures > 0 && logger?.info) {
       logger.info(
-        { rtMode: 'live', failedAttempts: consecutiveFailures },
+        { event: 'rt_live_fetch_recovered', rtMode: 'live', failedAttempts: consecutiveFailures },
         'Przywrócono pobieranie opóźnień GTFS-RT',
       );
     }

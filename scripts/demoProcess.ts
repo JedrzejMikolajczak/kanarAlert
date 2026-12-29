@@ -1,5 +1,10 @@
 import { execFileSync, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
+import {
+  formatLiveMatchMessage,
+  formatLiveMatchWarning,
+  type LiveTripMatchStats,
+} from '../apps/api/src/rt/matchStats';
 import type { LanIpCandidate } from './demoNetwork';
 
 export interface ProcessTableEntry {
@@ -14,6 +19,16 @@ export interface ManagedProcess {
   readonly detached: boolean;
 }
 
+export interface LiveSummaryInfo {
+  readonly fileName: string;
+  readonly validFromIso: string;
+  readonly validToIso: string;
+  readonly dbRelativePath: string;
+  readonly rtMatchStats: LiveTripMatchStats | null;
+  readonly rtInitialError: string | null;
+  readonly warnings: readonly string[];
+}
+
 export interface DemoSummaryInput {
   readonly ip: string;
   readonly alternatives: readonly LanIpCandidate[];
@@ -22,6 +37,7 @@ export interface DemoSummaryInput {
   readonly adminEnabled: boolean;
   readonly adminPort: number;
   readonly demoMode: boolean;
+  readonly live?: LiveSummaryInfo;
   readonly envJustCreated: boolean;
   readonly generatedPassword: string | undefined;
   readonly apiLogRelativePath: string;
@@ -275,7 +291,7 @@ export async function waitForHttpReady(input: {
 export function formatDemoSummary(input: DemoSummaryInput): string {
   const lines: string[] = [
     '',
-    '=== KanarAlert Demo gotowe ===',
+    input.live ? '=== KanarAlert Live gotowe ===' : '=== KanarAlert Demo gotowe ===',
     `API (dla telefonu): http://${input.ip}:${input.apiPort}`,
     `API (lokalnie):     http://localhost:${input.apiPort}`,
   ];
@@ -297,7 +313,45 @@ export function formatDemoSummary(input: DemoSummaryInput): string {
     );
   }
 
-  if (input.demoMode) {
+  if (input.live) {
+    lines.push('Tryb live: prawdziwe dane ZTM (zegar systemowy, opóźnienia z trip_updates.pb).');
+    lines.push(
+      `Rozkład GTFS: ${input.live.fileName}, ważny od ${input.live.validFromIso} do ${input.live.validToIso}.`,
+    );
+    lines.push(
+      'Ograniczenie: archiwum ZTM bywa ważne tylko 1–2 dni — zapytanie poza tym zakresem (np. na jutro) może nic nie zwrócić.',
+    );
+    if (input.live.rtMatchStats) {
+      lines.push(formatLiveMatchMessage(input.live.rtMatchStats));
+      if (input.live.rtMatchStats.lowMatchWarning) {
+        lines.push(formatLiveMatchWarning(input.live.rtMatchStats));
+      }
+    } else if (input.live.rtInitialError) {
+      lines.push(
+        `Dane na żywo GTFS-RT chwilowo niedostępne (${input.live.rtInitialError}) — aplikacja korzysta z rozkładu i ponawia pobieranie co 30 s.`,
+      );
+    } else {
+      lines.push(
+        'Kursy na żywo pasujące do rozkładu: trwa pierwsze pobieranie z ZTM (wynik pojawi się za chwilę).',
+      );
+    }
+    for (const warning of input.live.warnings) {
+      lines.push(`Ostrzeżenie: ${warning}`);
+    }
+    lines.push(
+      `Różnica względem demo: telefon używa prawdziwego położenia (brak demoLocation), brak zmyślonych zgłoszeń, dane ludzi zapisywane są trwale w ${input.live.dbRelativePath}.`,
+    );
+    lines.push('Konta startowe (zakładane raz, bez nadpisywania):');
+    lines.push(
+      '  Pasażer:   ania@kanaralert.test (także: bartek@kanaralert.test, celina@kanaralert.test)',
+    );
+    lines.push('  Moderator: moderator@kanaralert.test');
+    if (input.envJustCreated && input.generatedPassword) {
+      lines.push(`  Hasło (wygenerowane i zapisane w .env): ${input.generatedPassword}`);
+    } else {
+      lines.push('  Hasło: wartość zmiennej SEED_PASSWORD z pliku .env');
+    }
+  } else if (input.demoMode) {
     lines.push('Tryb demo: każdy start kasuje konta i zgłoszenia i ładuje dane początkowe.');
     lines.push('Konta demo:');
     lines.push(

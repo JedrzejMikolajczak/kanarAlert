@@ -864,7 +864,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T34 | Planuj i podróż: godziny na żywo | T33, T35 | TODO | |
 | T35 | Mapa: moja trasa | T30, T31 | DONE | Gemini / Claude |
 | T36 | Domknięcie: smoke, scenariusz, README | T34, T37 | TODO | |
-| T37 | Tryb live na prawdziwych danych ZTM | T29, T33 | TODO | |
+| T37 | Tryb live na prawdziwych danych ZTM | T29, T33 | DONE | Gemini / Claude |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
@@ -1111,3 +1111,9 @@ Zrobione: `/v1/plan` i `/v1/plan/refresh` zwracają `alerts` ze zgłoszeń o awa
 Sprawdzone: `npm ci && npm run check` (447 testów), `npm run smoke` x2, testy `disruptions.test.ts` i `rt.test.ts` (22), własny skrypt na pełnym GTFS: oba przypadki z rundy 1 (linie 16 i 13) oraz 200 losowych par z potwierdzoną awarią: 0 błędów kolejności, 0 różnic od `ticket_control`, 0 braków dotkniętego połączenia, gdy przejazd mieści się w czasie ważności zgłoszenia, 0 wycieków autora, p95 ok. 27 ms.
 Odstępstwa od planu: trzy linie w `apps/api/src/incidents/routes.ts` (przekazanie `rtProvider` do podpowiedzi).
 Następny agent musi wiedzieć: `alert.legIndex` w `/v1/plan` to indeks w `legs` (z pieszymi), a w `/v1/plan/refresh` indeks w `rides`, więc T34 musi go przemapować; przy potwierdzonej awarii najwcześniejsze niezdominowane dotknięte połączenie ma zarezerwowane miejsce na końcu limitu 5.
+
+### 2026-12-29 · T37 · Gemini, review: Claude
+Zrobione: `npm run demo -- --live` (także z `--admin`) pobiera dzisiejsze archiwum ZTM do `data/live/`, importuje je do `data/live.sqlite` i uruchamia API z zegarem systemowym i opóźnieniami na żywo; konta startowe zakładane raz bez zmyślonych danych; nowy plik trafia do cache i dostaje zapisany SHA-256 dopiero po udanym imporcie, a nieudany import nie blokuje kolejnych startów.
+Sprawdzone: `npm ci && npm run check` (465/465); na żywo od czystego stanu z `--live --admin`: `demoMode:false`, `demoLocation:null`, zakres 2026-12-27..29, Odjazdy 10/10 i planer z `realtime:true`, dopasowanie kursów 100%, zgłoszenie przetrwało restart, Ctrl+C przy nowszej wersji pliku → kolejny start importuje ją ponownie, brak sieci / zmieniona strona / uszkodzony plik → start z zapisanego rozkładu z komunikatem, zwykłe demo po live (zegar 2026-12-16, 10 zgłoszeń), dwa starty z nieudanym importem (atrapy) kończą się startem. Na telefonie nie sprawdzano.
+Odstępstwa od planu: poza polem „Pliki” tylko re-eksport w `apps/api/src/db/index.ts` i wzorzec `scripts/live*.test.ts` w `vitest.config.mts`.
+Następny agent musi wiedzieć: (T36) README ma opisać ograniczenia live: archiwum ZTM bywa ważne 1–2 dni, a po wymianie tuż po północy znikają nocne kursy poprzedniego dnia (godziny >= 24:00, do ok. 05:22); przy `DEMO_MODE=0` serwer z ustawionym `SEED_PASSWORD` zakłada brakujące konta startowe, w tym moderatora.

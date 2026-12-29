@@ -164,6 +164,7 @@ export function inspectEnvConfig(
   fileEnv: Readonly<Record<string, string>>,
   processEnv: NodeJS.ProcessEnv = {},
   rootDir = process.cwd(),
+  options: { readonly requireSeedPassword?: boolean } = {},
 ): InspectEnvResult {
   const missing: string[] = [];
   const invalid: InvalidEnvField[] = [];
@@ -186,7 +187,8 @@ export function inspectEnvConfig(
   }
 
   const rawSeedPassword = getMergedValue('SEED_PASSWORD', fileEnv, processEnv);
-  if (demoMode) {
+  const mustHaveSeedPassword = options.requireSeedPassword ?? demoMode;
+  if (mustHaveSeedPassword) {
     if (!rawSeedPassword || rawSeedPassword.length === 0) {
       missing.push('SEED_PASSWORD');
     } else if (
@@ -198,6 +200,16 @@ export function inspectEnvConfig(
         reason: `wymagana długość od ${SEED_PASSWORD_MIN_LENGTH} do ${SEED_PASSWORD_MAX_LENGTH} znaków`,
       });
     }
+  } else if (
+    rawSeedPassword !== undefined &&
+    rawSeedPassword.length > 0 &&
+    (rawSeedPassword.length < SEED_PASSWORD_MIN_LENGTH ||
+      rawSeedPassword.length > SEED_PASSWORD_MAX_LENGTH)
+  ) {
+    invalid.push({
+      name: 'SEED_PASSWORD',
+      reason: `wymagana długość od ${SEED_PASSWORD_MIN_LENGTH} do ${SEED_PASSWORD_MAX_LENGTH} znaków`,
+    });
   }
 
   const rawPort = getMergedValue('PORT', fileEnv, processEnv)?.trim();

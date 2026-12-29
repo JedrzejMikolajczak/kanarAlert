@@ -3,6 +3,11 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 
 export { DEMO_LOCATION, FALLBACK_GTFS_META, getGtfsMeta } from './gtfsMeta';
+export {
+  ensureLiveAccounts,
+  type EnsureLiveAccountsOptions,
+  type EnsureLiveAccountsResult,
+} from './liveAccounts';
 export { DEFAULT_MIGRATIONS_DIR, runMigrations } from './migrate';
 export {
   DEMO_INCIDENT_SPECS,
