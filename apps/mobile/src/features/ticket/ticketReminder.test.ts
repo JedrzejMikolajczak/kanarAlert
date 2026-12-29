@@ -44,6 +44,7 @@ describe('ticketReminder', () => {
   it('używa tej samej wspólnej stałej TICKET_REMINDER we wszystkich miejscach', () => {
     const placements: TicketReminderPlacement[] = [
       'journey_start',
+      'map_journey_start',
       'report_confirmed',
       'incident_detail',
       'incidents_list',
@@ -58,6 +59,7 @@ describe('ticketReminder', () => {
     const mobileRoot = path.resolve(__dirname, '../../..');
     const integrationFiles = [
       'src/features/planner/JourneyStartSection.tsx',
+      'src/features/journey/ActiveJourneyTicketReminder.tsx',
       'app/(tabs)/_layout.tsx',
       'src/features/incidents/MapScreenView.tsx',
     ];

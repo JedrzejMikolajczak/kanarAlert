@@ -1,12 +1,29 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { CATEGORIES_BY_ID, MOBILE_TEXTS, type Incident, type LatLon } from '@kanaralert/shared';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import MapView, { Marker, type Region } from 'react-native-maps';
 import { colors, elevation, MIN_TOUCH_TARGET, radii, spacing, typography } from '../../theme';
+import { JourneyRouteOverlay, type ActiveJourneyState } from '../journey';
+import { collectJourneyCoordinates, computeRouteRegion } from '../planner/mapRegion';
 import { formatIncidentTitle, getCategoryIconName } from './categoryMeta';
 import { DEFAULT_MAP_DELTA, FOCUSED_MAP_DELTA, POZNAN_CENTER } from './constants';
 import { groupIncidentsForMap, type GroupMapMarker, type SingleMapMarker } from './markerSpread';
+
+const ROUTE_FIT_EDGE_PADDING = {
+  top: 88,
+  right: 48,
+  bottom: 96,
+  left: 48,
+};
 
 type SingleIncidentPinProps = {
   marker: SingleMapMarker;
@@ -45,7 +62,7 @@ const SingleIncidentPin = memo(function SingleIncidentPin({
       onPress={() => onPress(incident.id)}
       tracksViewChanges={tracksViewChanges}
       anchor={{ x: 0.5, y: 0.5 }}
-      zIndex={isSelected ? 10 : 1}
+      zIndex={isSelected ? 30 : 20}
       accessibilityLabel={title}
       accessibilityRole="button"
     >
@@ -128,7 +145,7 @@ const GroupIncidentPin = memo(function GroupIncidentPin({
       onPress={() => onPress(marker.stopGroupId, marker.stopName)}
       tracksViewChanges={tracksViewChanges}
       anchor={{ x: 0.5, y: 0.5 }}
-      zIndex={isSelected ? 12 : 5}
+      zIndex={isSelected ? 32 : 22}
       accessibilityLabel={label}
       accessibilityRole="button"
     >
@@ -177,6 +194,10 @@ type IncidentsMapViewProps = {
   showEmptyState: boolean;
   filtersActive: boolean;
   onClearFilters: () => void;
+  activeJourney?: ActiveJourneyState | null;
+  isRouteScopeActive?: boolean;
+  isFocused?: boolean;
+  onRouteFitted?: (sessionId: number) => void;
 };
 
 export function IncidentsMapView({
@@ -190,15 +211,94 @@ export function IncidentsMapView({
   showEmptyState,
   filtersActive,
   onClearFilters,
+  activeJourney = null,
+  isRouteScopeActive = false,
+  isFocused = true,
+  onRouteFitted,
 }: IncidentsMapViewProps) {
   const mapRef = useRef<MapView | null>(null);
+  const isMapReadyRef = useRef(false);
+  const hasLayoutRef = useRef(false);
+
+  const activeJourneyObject = activeJourney?.journey ?? null;
+  const activeSessionId = activeJourney?.sessionId ?? null;
+  const fittedSessionId = activeJourney?.fittedSessionId ?? null;
+
+  const routeCoords = useMemo(
+    () => (activeJourneyObject ? collectJourneyCoordinates(activeJourneyObject) : []),
+    [activeJourneyObject],
+  );
 
   // Stały initialRegion - mapa nigdy nie przesuwa się sama podczas pollingu co 5 s.
-  const initialRegionRef = useRef<Region>({
-    latitude: userCoords?.lat ?? POZNAN_CENTER.lat,
-    longitude: userCoords?.lon ?? POZNAN_CENTER.lon,
-    ...DEFAULT_MAP_DELTA,
-  });
+  // Jeśli zakładka Mapa otwiera się pierwszy raz już z aktywną podróżą, startuje od razu w obszarze trasy.
+  const initialRegionRef = useRef<Region>(
+    computeRouteRegion(routeCoords) ?? {
+      latitude: userCoords?.lat ?? POZNAN_CENTER.lat,
+      longitude: userCoords?.lon ?? POZNAN_CENTER.lon,
+      ...DEFAULT_MAP_DELTA,
+    },
+  );
+
+  const fitActiveRouteIfNeeded = useCallback(() => {
+    if (
+      !isFocused ||
+      activeSessionId === null ||
+      fittedSessionId === activeSessionId ||
+      !isMapReadyRef.current ||
+      !hasLayoutRef.current ||
+      !mapRef.current ||
+      routeCoords.length === 0
+    ) {
+      return;
+    }
+
+    onRouteFitted?.(activeSessionId);
+
+    const coordsToFit = routeCoords;
+    requestAnimationFrame(() => {
+      if (!mapRef.current) {
+        return;
+      }
+      if (coordsToFit.length === 1) {
+        const only = coordsToFit[0]!;
+        mapRef.current.animateToRegion(
+          {
+            latitude: only.latitude,
+            longitude: only.longitude,
+            latitudeDelta: 0.008,
+            longitudeDelta: 0.008,
+          },
+          0,
+        );
+        return;
+      }
+
+      mapRef.current.fitToCoordinates(coordsToFit, {
+        edgePadding: ROUTE_FIT_EDGE_PADDING,
+        animated: false,
+      });
+    });
+  }, [isFocused, activeSessionId, fittedSessionId, routeCoords, onRouteFitted]);
+
+  useEffect(() => {
+    fitActiveRouteIfNeeded();
+  }, [fitActiveRouteIfNeeded]);
+
+  const handleMapReady = useCallback(() => {
+    isMapReadyRef.current = true;
+    fitActiveRouteIfNeeded();
+  }, [fitActiveRouteIfNeeded]);
+
+  const handleMapLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const { width, height } = event.nativeEvent.layout;
+      if (width > 0 && height > 0) {
+        hasLayoutRef.current = true;
+        fitActiveRouteIfNeeded();
+      }
+    },
+    [fitActiveRouteIfNeeded],
+  );
 
   const markers = useMemo(() => groupIncidentsForMap(incidents), [incidents]);
 
@@ -220,11 +320,20 @@ export function IncidentsMapView({
         ref={mapRef}
         style={styles.map}
         initialRegion={initialRegionRef.current}
+        onMapReady={handleMapReady}
+        onLayout={handleMapLayout}
         showsUserLocation={userCoords !== null}
         showsMyLocationButton={false}
         toolbarEnabled={false}
         moveOnMarkerPress={false}
+        accessibilityLabel={
+          activeJourneyObject
+            ? MOBILE_TEXTS.journey.mapWithRouteAccessibilityLabel
+            : MOBILE_TEXTS.map.viewMap
+        }
       >
+        {activeJourneyObject ? <JourneyRouteOverlay journey={activeJourneyObject} /> : null}
+
         {markers.map((marker) =>
           marker.kind === 'single' ? (
             <SingleIncidentPin
@@ -270,7 +379,35 @@ export function IncidentsMapView({
         </View>
       )}
 
-      {showEmptyState && !isLoading && (
+      {showEmptyState && !isLoading && isRouteScopeActive && (
+        <View style={styles.routeEmptyOverlay} pointerEvents="box-none">
+          <View style={styles.routeEmptyPill}>
+            <Text
+              maxFontSizeMultiplier={1.3}
+              style={styles.routeEmptyText}
+              accessibilityRole="text"
+            >
+              {filtersActive
+                ? MOBILE_TEXTS.journey.emptyRouteFilteredShort
+                : MOBILE_TEXTS.journey.emptyRouteTitle}
+            </Text>
+            {filtersActive ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={MOBILE_TEXTS.map.filterClear}
+                onPress={onClearFilters}
+                style={({ pressed }) => [styles.routeEmptyClearButton, pressed && styles.pressed]}
+              >
+                <Text maxFontSizeMultiplier={1.25} style={styles.routeEmptyClearText}>
+                  {MOBILE_TEXTS.map.filterClearShort}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      )}
+
+      {showEmptyState && !isLoading && !isRouteScopeActive && (
         <View style={styles.emptyOverlay} pointerEvents="box-none">
           <View style={styles.emptyCard} accessible accessibilityRole="text">
             <Text style={styles.emptyTitle}>
@@ -435,6 +572,46 @@ const styles = StyleSheet.create({
     top: spacing.md,
     left: spacing.md,
     right: spacing.md + MIN_TOUCH_TARGET + spacing.sm,
+  },
+  routeEmptyOverlay: {
+    position: 'absolute',
+    top: spacing.md,
+    left: spacing.md,
+    right: spacing.md + MIN_TOUCH_TARGET + spacing.sm,
+    alignItems: 'flex-start',
+  },
+  routeEmptyPill: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.sm,
+    paddingVertical: spacing.sm,
+    ...elevation.fab,
+  },
+  routeEmptyText: {
+    ...typography.caption,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    flexShrink: 1,
+  },
+  routeEmptyClearButton: {
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  routeEmptyClearText: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.textPrimary,
   },
   emptyCard: {
     backgroundColor: colors.background,

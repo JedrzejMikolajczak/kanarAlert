@@ -1,10 +1,10 @@
 import { MOBILE_TEXTS, type Journey } from '@kanaralert/shared';
-import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView from 'react-native-maps';
 import { colors, radii } from '../../theme';
-import { getLineMapColors } from './lineStyle';
-import { collectJourneyCoordinates, computeRouteRegion, toMapCoordinates } from './mapRegion';
+import { JourneyRouteOverlay } from '../journey/JourneyRouteOverlay';
+import { collectJourneyCoordinates, computeRouteRegion } from './mapRegion';
 
 type JourneyMapProps = {
   journey: Journey;
@@ -54,11 +54,6 @@ export function JourneyMap({ journey }: JourneyMapProps) {
     return null;
   }
 
-  const startCoord = allCoords[0]!;
-  const endCoord = allCoords[allCoords.length - 1]!;
-  const firstLeg = journey.legs[0];
-  const lastLeg = journey.legs[journey.legs.length - 1];
-
   return (
     <View
       accessible
@@ -74,56 +69,7 @@ export function JourneyMap({ journey }: JourneyMapProps) {
         showsMyLocationButton={false}
         toolbarEnabled={false}
       >
-        {journey.legs.map((leg, index) => {
-          const coords = toMapCoordinates(leg.path);
-          if (coords.length < 2) {
-            return null;
-          }
-          if (leg.kind === 'walk') {
-            return (
-              <Polyline
-                key={`walk-${index}`}
-                coordinates={coords}
-                strokeColor={colors.textSecondary}
-                strokeWidth={4}
-                lineDashPattern={[6, 6]}
-                lineCap="round"
-              />
-            );
-          }
-          const lineColors = getLineMapColors(leg.color);
-          return (
-            <Fragment key={`ride-${leg.line}-${index}`}>
-              {lineColors.casingColor ? (
-                <Polyline
-                  coordinates={coords}
-                  strokeColor={lineColors.casingColor}
-                  strokeWidth={8}
-                  lineCap="round"
-                  lineJoin="round"
-                />
-              ) : null}
-              <Polyline
-                coordinates={coords}
-                strokeColor={lineColors.strokeColor}
-                strokeWidth={5}
-                lineCap="round"
-                lineJoin="round"
-              />
-            </Fragment>
-          );
-        })}
-
-        <Marker
-          coordinate={startCoord}
-          title={firstLeg?.from ?? MOBILE_TEXTS.planner.details.mapStartMarker}
-          pinColor={colors.success}
-        />
-        <Marker
-          coordinate={endCoord}
-          title={lastLeg?.to ?? MOBILE_TEXTS.planner.details.mapEndMarker}
-          pinColor={colors.primary}
-        />
+        <JourneyRouteOverlay journey={journey} />
       </MapView>
     </View>
   );

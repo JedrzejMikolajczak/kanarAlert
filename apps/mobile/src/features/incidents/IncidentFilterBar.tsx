@@ -12,6 +12,7 @@ type IncidentFilterBarProps = {
   viewMode: IncidentsViewMode;
   onChangeViewMode: (mode: IncidentsViewMode) => void;
   filters: IncidentFilterState;
+  hideLineFilter?: boolean;
   onToggleCategory: (categoryId: CategoryId) => void;
   onOpenLinePicker: () => void;
   onClearLine: () => void;
@@ -23,6 +24,7 @@ export function IncidentFilterBar({
   viewMode,
   onChangeViewMode,
   filters,
+  hideLineFilter = false,
   onToggleCategory,
   onOpenLinePicker,
   onClearLine,
@@ -33,8 +35,10 @@ export function IncidentFilterBar({
   const { fontScale, height: windowHeight } = useWindowDimensions();
   const useSingleColumnCategories = fontScale >= 1.25;
   const categoriesPanelMaxHeight = Math.max(220, Math.round(windowHeight * 0.42));
-  const filtersActive = hasActiveIncidentFilters(filters);
   const selectedCategoryCount = filters.categories.length;
+  const filtersActive = hideLineFilter
+    ? selectedCategoryCount > 0
+    : hasActiveIncidentFilters(filters);
 
   const categoriesButtonLabel =
     selectedCategoryCount > 0
@@ -97,7 +101,7 @@ export function IncidentFilterBar({
         </View>
 
         <View style={styles.filtersGroup}>
-          {filters.line !== null ? (
+          {hideLineFilter ? null : filters.line !== null ? (
             <View style={styles.activeLineGroup}>
               <Pressable
                 accessibilityRole="button"

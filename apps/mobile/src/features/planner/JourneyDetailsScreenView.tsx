@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type Journey } from '@kanaralert/shared';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { EmptyState, ScreenContainer } from '../../components';
 import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
+import { getActiveJourney, startActiveJourney, useActiveJourney } from '../journey';
 import { JourneyMap } from './JourneyMap';
 import { JourneyStartSection } from './JourneyStartSection';
 import { JourneyTimeline } from './JourneyTimeline';
@@ -21,36 +22,56 @@ type JourneyDetailsScreenViewProps = {
   journeyId: string | undefined;
 };
 
+function lookupJourneyById(id: string | undefined): Journey | null {
+  if (!id) {
+    return null;
+  }
+  const active = getActiveJourney();
+  if (active && active.journey.id === id) {
+    return active.journey;
+  }
+  return getPlannedJourneyById(id);
+}
+
 export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenViewProps) {
   const router = useRouter();
-  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
-  const [started, setStarted] = useState(false);
+  const activeJourney = useActiveJourney();
   const [retained, setRetained] = useState<{ id: string | undefined; journey: Journey | null }>(
     () => ({
       id: journeyId,
-      journey: getPlannedJourneyById(journeyId),
+      journey: lookupJourneyById(journeyId),
     }),
   );
 
   useEffect(() => {
-    setRetained((prev) => resolveRetainedJourney(prev, journeyId));
-    setStarted(false);
+    setRetained((prev) => resolveRetainedJourney(prev, journeyId, lookupJourneyById));
   }, [journeyId]);
 
-  const journey = retained.id === journeyId ? retained.journey : getPlannedJourneyById(journeyId);
+  const baseJourney = retained.id === journeyId ? retained.journey : lookupJourneyById(journeyId);
+  const isThisJourneyActive = Boolean(
+    journeyId && activeJourney && activeJourney.journey.id === journeyId,
+  );
+  const journey = isThisJourneyActive && activeJourney ? activeJourney.journey : baseJourney;
 
-  const handleBackToPlanner = () => {
+  const handleBackToPlanner = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace('/(tabs)');
     }
-  };
+  }, [router]);
 
-  const handleStartJourney = () => {
-    setStarted(true);
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
-  };
+  const handleStartJourney = useCallback(() => {
+    if (!journey) {
+      return;
+    }
+    startActiveJourney(journey);
+    router.navigate('/(tabs)/map');
+  }, [journey, router]);
+
+  const handleShowOnMap = useCallback(() => {
+    router.navigate('/(tabs)/map');
+  }, [router]);
 
   return (
     <ScreenContainer edges={['top', 'left', 'right', 'bottom']}>
@@ -83,7 +104,6 @@ export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenView
       ) : (
         <View style={styles.contentWrap}>
           <ScrollView
-            ref={scrollRef}
             showsVerticalScrollIndicator
             persistentScrollbar
             indicatorStyle="black"
@@ -114,9 +134,14 @@ export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenView
               </Text>
             </View>
 
-            {started ? (
+            {isThisJourneyActive ? (
               <View style={styles.startedInScroll}>
-                <JourneyStartSection journey={journey} started onStart={handleStartJourney} />
+                <JourneyStartSection
+                  journey={journey}
+                  started
+                  onStart={handleStartJourney}
+                  onShowOnMap={handleShowOnMap}
+                />
               </View>
             ) : null}
 
@@ -127,7 +152,7 @@ export function JourneyDetailsScreenView({ journeyId }: JourneyDetailsScreenView
             <JourneyTimeline journey={journey} />
           </ScrollView>
 
-          {!started ? (
+          {!isThisJourneyActive ? (
             <View style={styles.startSection}>
               <JourneyStartSection journey={journey} started={false} onStart={handleStartJourney} />
             </View>

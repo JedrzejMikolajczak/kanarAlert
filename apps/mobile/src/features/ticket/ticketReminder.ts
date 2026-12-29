@@ -4,6 +4,7 @@ export type TicketReminderVariant = 'light' | 'dark';
 
 export type TicketReminderPlacement =
   | 'journey_start'
+  | 'map_journey_start'
   | 'report_confirmed'
   | 'incident_detail'
   | 'incidents_list'
@@ -39,6 +40,7 @@ export function shouldShowTicketReminderForJourney(started: boolean): boolean {
 export function getTicketReminderText(placement: TicketReminderPlacement): string {
   switch (placement) {
     case 'journey_start':
+    case 'map_journey_start':
     case 'report_confirmed':
     case 'incident_detail':
     case 'incidents_list':

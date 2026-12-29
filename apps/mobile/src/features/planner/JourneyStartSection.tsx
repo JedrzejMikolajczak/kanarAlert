@@ -8,27 +8,50 @@ type JourneyStartSectionProps = {
   journey: Journey;
   started: boolean;
   onStart: () => void;
+  onShowOnMap?: () => void;
 };
 
 /**
- * Sekcja rozpoczęcia podróży z przypomnieniem o bilecie (T20).
- * Po kliknięciu „Rozpocznij podróż” wyświetla neutralny baner potwierdzający oraz
- * przypomnienie o ważnym bilecie (bez nawigacji krok po kroku i bez linków do zakupu biletów).
+ * Sekcja rozpoczęcia podróży z przypomnieniem o bilecie (T20, T35).
+ * Przed startem pokazuje „Rozpocznij podróż”; gdy ta sama podróż trwa,
+ * pokazuje status trwającej podróży, przycisk „Pokaż na mapie” oraz przypomnienie o bilecie.
  */
-export function JourneyStartSection({ started, onStart }: JourneyStartSectionProps) {
+export function JourneyStartSection({ started, onStart, onShowOnMap }: JourneyStartSectionProps) {
   return (
     <View style={styles.container}>
       {started ? (
-        <View accessible accessibilityRole="alert" style={styles.startedBanner}>
-          <Ionicons
-            name="checkmark-circle-outline"
-            size={22}
-            color={colors.success}
-            accessibilityElementsHidden
-          />
-          <Text style={styles.startedText}>
-            {MOBILE_TEXTS.planner.details.journeyStartedBanner}
-          </Text>
+        <View style={styles.activeGroup}>
+          <View accessible accessibilityRole="text" style={styles.startedBanner}>
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={22}
+              color={colors.success}
+              accessibilityElementsHidden
+            />
+            <Text style={styles.startedText}>
+              {onShowOnMap
+                ? MOBILE_TEXTS.planner.details.journeyInProgressBanner
+                : MOBILE_TEXTS.planner.details.journeyStartedBanner}
+            </Text>
+          </View>
+          {onShowOnMap ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={MOBILE_TEXTS.planner.details.showOnMapButton}
+              onPress={onShowOnMap}
+              style={({ pressed }) => [styles.startButton, pressed && styles.startButtonPressed]}
+            >
+              <Ionicons
+                name="map-outline"
+                size={20}
+                color={colors.textOnPrimary}
+                accessibilityElementsHidden
+              />
+              <Text maxFontSizeMultiplier={1.35} style={styles.startButtonLabel}>
+                {MOBILE_TEXTS.planner.details.showOnMapButton}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : (
         <Pressable
@@ -57,6 +80,9 @@ export function JourneyStartSection({ started, onStart }: JourneyStartSectionPro
 
 const styles = StyleSheet.create({
   container: {
+    gap: spacing.sm,
+  },
+  activeGroup: {
     gap: spacing.sm,
   },
   startButton: {

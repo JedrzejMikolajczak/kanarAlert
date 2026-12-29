@@ -5,11 +5,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Incident, IncidentsResponse, LineSummary } from '@kanaralert/shared';
 import { appClock, useApi, useStickyQueryState } from '../../api';
 import { useAuth } from '../auth';
+import {
+  buildJourneyRouteIndex,
+  resolveScopedIncidents,
+  type ActiveJourneyState,
+} from '../journey';
 import { INCIDENTS_POLL_INTERVAL_MS } from './constants';
 import {
   buildIncidentDetailQueryKey,
-  buildIncidentsQuery,
   buildIncidentsQueryKey,
+  INITIAL_INCIDENT_FILTERS,
   type IncidentFilterState,
 } from './incidentFilters';
 import { resolveIncidentsViewState, type IncidentsViewState } from './incidentViewState';
@@ -21,6 +26,8 @@ import {
   type PollingConditionInput,
 } from './polling';
 import { createVoteSyncTracker } from './voteMerge';
+
+const FULL_INCIDENTS_LIST_QUERY_KEY = buildIncidentsQueryKey(INITIAL_INCIDENT_FILTERS);
 
 function toVisibilityState(state: AppStateStatus | string | null | undefined): AppVisibilityState {
   if (
@@ -37,6 +44,10 @@ function toVisibilityState(state: AppStateStatus | string | null | undefined): A
 
 export type UseIncidentsDataResult = {
   viewState: IncidentsViewState;
+  allIncidents: Incident[];
+  offRouteCount: number;
+  isRouteScopeActive: boolean;
+  effectiveFiltersActive: boolean;
   listError: unknown;
   lines: LineSummary[];
   isPollingActive: boolean;
@@ -54,6 +65,7 @@ export type UseIncidentsDataResult = {
 export function useIncidentsData(
   filters: IncidentFilterState,
   selectedIncidentId: string | null,
+  activeJourney: ActiveJourneyState | null = null,
 ): UseIncidentsDataResult {
   const { client } = useApi();
   const { user } = useAuth();
@@ -118,14 +130,13 @@ export function useIncidentsData(
     };
   }, [isPollingActive]);
 
-  const queryParams = useMemo(() => buildIncidentsQuery(filters), [filters]);
-  const listQueryKey = useMemo(() => buildIncidentsQueryKey(filters), [filters]);
-
+  // Zawsze pobieramy pełną listę aktywnych zgłoszeń i zawężamy ją lokalnie,
+  // dzięki czemu przełączanie „Moja trasa” / „Wszystko” oraz filtrów działa natychmiast i bez sieci.
   const incidentsQuery = useQuery<IncidentsResponse>({
-    queryKey: listQueryKey,
+    queryKey: FULL_INCIDENTS_LIST_QUERY_KEY,
     queryFn: async () => {
       const fetchStartSeq = trackerRef.current.beginFetch();
-      const response = await client.getIncidents(queryParams);
+      const response = await client.getIncidents({});
       return {
         incidents: trackerRef.current.mergeList(response.incidents, fetchStartSeq),
       };
@@ -140,7 +151,7 @@ export function useIncidentsData(
     staleTime: 5 * 60_000,
   });
 
-  const incidents = useMemo(
+  const allIncidents = useMemo(
     () => incidentsQuery.data?.incidents ?? [],
     [incidentsQuery.data?.incidents],
   );
@@ -149,8 +160,8 @@ export function useIncidentsData(
     if (!selectedIncidentId) {
       return null;
     }
-    return incidents.find((item) => item.id === selectedIncidentId) ?? null;
-  }, [incidents, selectedIncidentId]);
+    return allIncidents.find((item) => item.id === selectedIncidentId) ?? null;
+  }, [allIncidents, selectedIncidentId]);
 
   const shouldFetchDetailById = selectedIncidentId !== null && selectedFromList === null;
 
@@ -262,26 +273,83 @@ export function useIncidentsData(
 
   const previousIncidentsForPreview = lastResolvedIncidentsRef.current;
 
-  const viewState = useMemo(
+  const activeJourneyObject = activeJourney?.journey ?? null;
+  const activeJourneyScope = activeJourney?.scope ?? null;
+
+  const routeIndex = useMemo(
+    () => (activeJourneyObject ? buildJourneyRouteIndex(activeJourneyObject) : null),
+    [activeJourneyObject],
+  );
+
+  const scopedForActiveJourney = useMemo(
     () =>
-      resolveIncidentsViewState({
-        data: incidentsQuery.data,
+      activeJourneyObject && activeJourneyScope
+        ? { journey: activeJourneyObject, scope: activeJourneyScope }
+        : null,
+    [activeJourneyObject, activeJourneyScope],
+  );
+
+  const scopedResult = useMemo(
+    () =>
+      resolveScopedIncidents({
+        incidents: allIncidents,
+        filters,
+        activeJourney: scopedForActiveJourney,
+        routeIndex,
+      }),
+    [allIncidents, filters, scopedForActiveJourney, routeIndex],
+  );
+
+  const filteredPreview = useMemo(() => {
+    if (incidentsQuery.data !== undefined || previousIncidentsForPreview.length === 0) {
+      return [];
+    }
+    return resolveScopedIncidents({
+      incidents: previousIncidentsForPreview,
+      filters,
+      activeJourney: scopedForActiveJourney,
+      routeIndex,
+    }).visibleIncidents;
+  }, [
+    incidentsQuery.data,
+    previousIncidentsForPreview,
+    filters,
+    scopedForActiveJourney,
+    routeIndex,
+  ]);
+
+  const viewState = useMemo(() => {
+    if (incidentsQuery.data === undefined) {
+      const base = resolveIncidentsViewState({
+        data: undefined,
         isPending: incidentsQuery.isPending,
         isFetching: incidentsQuery.isFetching,
-        error: incidentsQuery.data === undefined ? stickyState.error : incidentsQuery.error,
-        previousIncidents: previousIncidentsForPreview,
-        filters,
-      }),
-    [
-      incidentsQuery.data,
-      incidentsQuery.isPending,
-      incidentsQuery.isFetching,
-      incidentsQuery.error,
-      stickyState.error,
-      previousIncidentsForPreview,
-      filters,
-    ],
-  );
+        error: stickyState.error,
+      });
+      if (base.isLoading && filteredPreview.length > 0) {
+        return {
+          ...base,
+          incidents: filteredPreview,
+        };
+      }
+      return base;
+    }
+
+    return resolveIncidentsViewState({
+      data: { incidents: scopedResult.visibleIncidents },
+      isPending: incidentsQuery.isPending,
+      isFetching: incidentsQuery.isFetching,
+      error: incidentsQuery.error,
+    });
+  }, [
+    incidentsQuery.data,
+    incidentsQuery.isPending,
+    incidentsQuery.isFetching,
+    incidentsQuery.error,
+    stickyState.error,
+    filteredPreview,
+    scopedResult.visibleIncidents,
+  ]);
 
   const selectedIncident = useMemo(() => {
     if (!selectedIncidentId) {
@@ -314,6 +382,10 @@ export function useIncidentsData(
 
   return {
     viewState,
+    allIncidents,
+    offRouteCount: scopedResult.offRouteCount,
+    isRouteScopeActive: scopedResult.isRouteScopeActive,
+    effectiveFiltersActive: scopedResult.filtersActive,
     listError: stickyState.error ?? incidentsQuery.error,
     lines: linesQuery.data?.lines ?? [],
     isPollingActive,

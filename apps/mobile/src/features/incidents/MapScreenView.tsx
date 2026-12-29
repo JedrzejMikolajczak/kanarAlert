@@ -1,13 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type CategoryId, type LineSummary } from '@kanaralert/shared';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getUserErrorMessage, useLocation } from '../../api';
 import { ErrorState, LoadingState } from '../../components';
 import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { useAuth } from '../auth';
+import {
+  ActiveJourneyBar,
+  ActiveJourneyTicketReminder,
+  dismissActiveJourneyTicketReminder,
+  endActiveJourney,
+  expireActiveJourneyIfNeeded,
+  markActiveJourneyFitted,
+  reconcileIncidentSelection,
+  resolveScopedIncidents,
+  setActiveJourneyScope,
+  useActiveJourney,
+  type MapIncidentsScope,
+} from '../journey';
 import { setReportFabSuppressed } from '../report/reportFabSuppression';
 import {
   shouldShowTicketReminderForIncident,
@@ -18,7 +31,6 @@ import { IncidentDetailCard } from './IncidentDetailCard';
 import { IncidentFilterBar, type IncidentsViewMode } from './IncidentFilterBar';
 import {
   clearIncidentFilters,
-  hasActiveIncidentFilters,
   INITIAL_INCIDENT_FILTERS,
   setLineFilter,
   toggleCategoryFilter,
@@ -37,8 +49,10 @@ type SelectedStopGroup = {
 };
 
 export function MapScreenView() {
+  const router = useRouter();
   const { isAuthenticated } = useAuth();
   const location = useLocation();
+  const activeJourney = useActiveJourney();
 
   const [viewMode, setViewMode] = useState<IncidentsViewMode>('map');
   const [filters, setFilters] = useState<IncidentFilterState>(INITIAL_INCIDENT_FILTERS);
@@ -51,11 +65,24 @@ export function MapScreenView() {
   useFocusEffect(
     useCallback(() => {
       setIsMapFocused(true);
+      expireActiveJourneyIfNeeded();
       return () => {
         setIsMapFocused(false);
       };
     }, []),
   );
+
+  // Przy rozpoczęciu nowej podróży przełączamy widok na Mapę i zamykamy otwartą wcześniej kartę
+  const lastSeenSessionIdRef = useRef<number | null>(activeJourney?.sessionId ?? null);
+  useEffect(() => {
+    const nextSessionId = activeJourney?.sessionId ?? null;
+    if (nextSessionId !== null && nextSessionId !== lastSeenSessionIdRef.current) {
+      setViewMode('map');
+      setSelectedIncidentId(null);
+      setSelectedStopGroup(null);
+    }
+    lastSeenSessionIdRef.current = nextSessionId;
+  }, [activeJourney?.sessionId]);
 
   const hasBottomPanelOpen = selectedIncidentId !== null || selectedStopGroup !== null;
   useEffect(() => {
@@ -67,6 +94,10 @@ export function MapScreenView() {
 
   const {
     viewState,
+    allIncidents,
+    offRouteCount,
+    isRouteScopeActive,
+    effectiveFiltersActive,
     listError,
     lines,
     isRefetching,
@@ -78,7 +109,14 @@ export function MapScreenView() {
     applyVoteResult,
     refreshIncidentDetail,
     clockTickMs,
-  } = useIncidentsData(filters, selectedIncidentId);
+  } = useIncidentsData(filters, selectedIncidentId, activeJourney);
+
+  // Pilnujemy samoczynnego zakończenia podróży przy każdym tyknięciu zegara na ekranie Mapy
+  useEffect(() => {
+    if (activeJourney) {
+      expireActiveJourneyIfNeeded(clockTickMs);
+    }
+  }, [activeJourney, clockTickMs]);
 
   const linesMap = useMemo(() => {
     const map = new Map<string, LineSummary>();
@@ -94,7 +132,23 @@ export function MapScreenView() {
     onIncidentClosed: refreshIncidentDetail,
   });
 
-  const filtersActive = hasActiveIncidentFilters(filters);
+  const reconcileSelection = useCallback(
+    (nextVisibleIncidents: readonly { id: string; stopGroupId: string }[]) => {
+      const decision = reconcileIncidentSelection({
+        selectedIncidentId,
+        selectedStopGroupId: selectedStopGroup?.id ?? null,
+        allIncidents,
+        nextVisibleIncidents,
+      });
+      if (decision.closeIncident) {
+        setSelectedIncidentId(null);
+      }
+      if (decision.closeStopGroup) {
+        setSelectedStopGroup(null);
+      }
+    },
+    [selectedIncidentId, selectedStopGroup, allIncidents],
+  );
 
   const handleToggleCategory = useCallback((categoryId: CategoryId) => {
     setFilters((prev) => toggleCategoryFilter(prev, categoryId));
@@ -109,7 +163,49 @@ export function MapScreenView() {
   }, []);
 
   const handleClearFilters = useCallback(() => {
-    setFilters(clearIncidentFilters());
+    setFilters((prev) =>
+      isRouteScopeActive ? { ...prev, categories: [] } : clearIncidentFilters(),
+    );
+  }, [isRouteScopeActive]);
+
+  const handleChangeScope = useCallback(
+    (nextScope: MapIncidentsScope) => {
+      if (!activeJourney || activeJourney.scope === nextScope) {
+        return;
+      }
+      setActiveJourneyScope(nextScope);
+      const nextScoped = resolveScopedIncidents({
+        incidents: allIncidents,
+        filters,
+        activeJourney: { journey: activeJourney.journey, scope: nextScope },
+      });
+      reconcileSelection(nextScoped.visibleIncidents);
+    },
+    [activeJourney, allIncidents, filters, reconcileSelection],
+  );
+
+  const handleEndJourney = useCallback(() => {
+    endActiveJourney();
+    const nextScoped = resolveScopedIncidents({
+      incidents: allIncidents,
+      filters,
+      activeJourney: null,
+    });
+    reconcileSelection(nextScoped.visibleIncidents);
+  }, [allIncidents, filters, reconcileSelection]);
+
+  const handleOpenJourneyDetails = useCallback(() => {
+    if (!activeJourney) {
+      return;
+    }
+    router.push({
+      pathname: '/journey/[id]',
+      params: { id: activeJourney.journey.id },
+    });
+  }, [activeJourney, router]);
+
+  const handleRouteFitted = useCallback((sessionId: number) => {
+    markActiveJourneyFitted(sessionId);
   }, []);
 
   const handleSelectIncident = useCallback((incidentId: string) => {
@@ -150,12 +246,29 @@ export function MapScreenView() {
         viewMode={viewMode}
         onChangeViewMode={setViewMode}
         filters={filters}
+        hideLineFilter={isRouteScopeActive}
         onToggleCategory={handleToggleCategory}
         onOpenLinePicker={() => setIsLinePickerOpen(true)}
         onClearLine={handleClearLine}
         onClearFilters={handleClearFilters}
         incidentCount={viewState.showListCount ? viewState.incidents.length : null}
       />
+
+      {activeJourney ? (
+        <ActiveJourneyBar
+          journey={activeJourney.journey}
+          scope={activeJourney.scope}
+          offRouteCount={offRouteCount}
+          showOffRouteCount={viewState.showListCount}
+          onChangeScope={handleChangeScope}
+          onOpenDetails={handleOpenJourneyDetails}
+          onEndJourney={handleEndJourney}
+        />
+      ) : null}
+
+      {activeJourney && activeJourney.showMapTicketReminder && !hasBottomPanelOpen ? (
+        <ActiveJourneyTicketReminder onDismiss={dismissActiveJourneyTicketReminder} />
+      ) : null}
 
       {viewState.showStaleBanner && (
         <View style={styles.staleBanner} accessible accessibilityRole="alert">
@@ -190,8 +303,12 @@ export function MapScreenView() {
             userCoords={location.coords}
             isLoading={viewState.isLoading}
             showEmptyState={viewState.showEmptyState}
-            filtersActive={filtersActive}
+            filtersActive={effectiveFiltersActive}
             onClearFilters={handleClearFilters}
+            activeJourney={activeJourney}
+            isRouteScopeActive={isRouteScopeActive}
+            isFocused={isMapFocused}
+            onRouteFitted={handleRouteFitted}
           />
         ) : viewState.isLoading && viewState.incidents.length === 0 ? (
           <LoadingState />
@@ -202,11 +319,14 @@ export function MapScreenView() {
             selectedIncidentId={selectedIncidentId}
             onSelectIncident={handleSelectIncident}
             clockTickMs={clockTickMs}
-            filtersActive={filtersActive}
+            filtersActive={effectiveFiltersActive}
             onClearFilters={handleClearFilters}
             isRefreshing={isRefetching}
             onRefresh={() => void refetchList()}
             showEmptyState={viewState.showEmptyState}
+            isRouteScopeActive={isRouteScopeActive}
+            offRouteCount={offRouteCount}
+            onShowAllScope={activeJourney ? () => handleChangeScope('all') : undefined}
             ticketReminderSlot={
               shouldShowTicketReminderForIncidents(viewState.incidents) ? (
                 <TicketReminderBanner variant="light" />
@@ -258,7 +378,7 @@ export function MapScreenView() {
       )}
 
       <LinePickerModal
-        visible={isLinePickerOpen}
+        visible={isLinePickerOpen && !isRouteScopeActive}
         lines={lines}
         selectedLine={filters.line}
         onSelect={handleSelectLine}

@@ -30,6 +30,9 @@ type IncidentsListViewProps = {
   isRefreshing: boolean;
   onRefresh: () => void;
   showEmptyState?: boolean;
+  isRouteScopeActive?: boolean;
+  offRouteCount?: number;
+  onShowAllScope?: () => void;
   ticketReminderSlot?: ReactNode;
 };
 
@@ -44,23 +47,46 @@ export function IncidentsListView({
   isRefreshing,
   onRefresh,
   showEmptyState,
+  isRouteScopeActive = false,
+  offRouteCount = 0,
+  onShowAllScope,
   ticketReminderSlot,
 }: IncidentsListViewProps) {
   const shouldShowEmpty = showEmptyState ?? incidents.length === 0;
   if (shouldShowEmpty) {
+    const emptyTitle = isRouteScopeActive
+      ? filtersActive
+        ? MOBILE_TEXTS.journey.emptyRouteFilteredTitle
+        : MOBILE_TEXTS.journey.emptyRouteTitle
+      : filtersActive
+        ? MOBILE_TEXTS.map.emptyFilteredTitle
+        : MOBILE_TEXTS.map.emptyAllTitle;
+
+    const emptyDescription = isRouteScopeActive
+      ? filtersActive
+        ? MOBILE_TEXTS.journey.emptyRouteFilteredDescription
+        : offRouteCount > 0
+          ? MOBILE_TEXTS.journey.emptyRouteOffRouteDescription
+          : MOBILE_TEXTS.journey.emptyRouteDescription
+      : filtersActive
+        ? MOBILE_TEXTS.map.emptyFilteredDescription
+        : MOBILE_TEXTS.map.emptyAllDescription;
+
+    const canShowAll = isRouteScopeActive && !filtersActive && offRouteCount > 0 && onShowAllScope;
+    const actionLabel = filtersActive
+      ? MOBILE_TEXTS.map.filterClear
+      : canShowAll
+        ? MOBILE_TEXTS.journey.showAllButton
+        : undefined;
+    const onAction = filtersActive ? onClearFilters : canShowAll ? onShowAllScope : undefined;
+
     return (
       <View style={styles.emptyContainer}>
         <EmptyState
-          title={
-            filtersActive ? MOBILE_TEXTS.map.emptyFilteredTitle : MOBILE_TEXTS.map.emptyAllTitle
-          }
-          description={
-            filtersActive
-              ? MOBILE_TEXTS.map.emptyFilteredDescription
-              : MOBILE_TEXTS.map.emptyAllDescription
-          }
-          actionLabel={filtersActive ? MOBILE_TEXTS.map.filterClear : undefined}
-          onAction={filtersActive ? onClearFilters : undefined}
+          title={emptyTitle}
+          description={emptyDescription}
+          actionLabel={actionLabel}
+          onAction={onAction}
         />
       </View>
     );

@@ -824,7 +824,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T32 | Planer: przewidywane godziny (API) | T13, T25 | TODO | |
 | T33 | Planer: awarie i objazdy (API) | T32 | TODO | |
 | T34 | Planuj i podróż: godziny na żywo | T33, T35 | TODO | |
-| T35 | Mapa: moja trasa | T30, T31 | TODO | |
+| T35 | Mapa: moja trasa | T30, T31 | DONE | Gemini / Claude |
 | T36 | Domknięcie: smoke, scenariusz, README | T34 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
@@ -1054,3 +1054,9 @@ Zrobione: README.md (instalacja od zera, npm run demo, sieć i hotspot, uruchomi
 Sprawdzone: npm ci && npm run check (59 plików, 411 testów); w świeżym klonie npm ci i npm run demo -- --admin na portach 3411/8411/5411 (utworzył .env, zaimportował GTFS, /health i /v1/config OK, panel 200, Metro działa, logowanie działa, po zablokowaniu konta Ani zgłoszenie daje 403 BLOCKED); npm run smoke (9 kroków PASS, krok 3 tylko na telefonie); npm run load --duration=10 (7165 żądań, 0 błędów). Nie sprawdzono na telefonie: skanu QR, ekranów aplikacji ani ręcznego wariantu uruchomienia (ten ostatni tylko według raportu Gemini).
 Odstępstwa od planu: brak.
 Następny agent musi wiedzieć: BLOCKED do czasu, aż człowiek: (1) da osobie spoza projektu uruchomić demo z samego README, (2) przejdzie scenariusz z sekcji 7 dwa razy z rzędu na urządzeniach (przed drugim razem restart serwera i wylogowanie telefonu B), w tym skan QR, przypomnienia o bilecie i odświeżenie ≤ 10 s w krokach 6 i 10, (3) nagra ekran jako plan awaryjny. Przy okazji na telefonie: VoiceOver/TalkBack (też „Spróbuj ponownie”), duża czcionka na Planuj, Odjazdach, Mapie, „Zgłoś” i rejestracji, pinezki i gesty na Androidzie, wyszukanie „sroda”, „Zamień” i wybór godziny, „Odjechało”/„Szukaj od teraz”, a przy DEMO_MODE=0 i RT_MODE=off (z aktualnym GTFS) prawdziwy GPS w „Moja lokalizacja” i arkuszu „Zgłoś”.
+
+### 2026-12-29 · T35 · Gemini, review: Claude
+Zrobione: „Rozpocznij podróż” zapamiętuje połączenie w RAM (moduł `features/journey`) i otwiera Mapę z trasą; przełącznik „Moja trasa” / „Wszystko” zawęża zgłoszenia lokalnie z pełnej listy, jest „Zakończ”, samoczynny koniec 30 min po przyjeździe i jednorazowe przypomnienie o bilecie.
+Sprawdzone: `npm ci && npm run check` (62 pliki, 425 testów); obejrzane 11 zrzutów Gemini z symulatora (w tym z dużą czcionką); tymczasowy skrypt na lokalnym API z pełnym GTFS i seedem: 5 połączeń z `/v1/plan` (bezpośrednie i z przesiadkami) dało odcinki z dojściami pieszymi, znaczniki wsiadania, przesiadek i wysiadania, poprawne zawężenie zgłoszeń i licznik poza trasą, a sztuczne zgłoszenia bez linii na przystankach przejazdów pasowały do trasy; diff przejrzany pod kątem URL, logów i pamięci trwałej. Nie uruchamiałem sam symulatora ani fizycznego telefonu.
+Odstępstwa od planu: brak w zakresie zadania; `npx expo-doctor` wg raportu Gemini 19/20 (rozbieżności wersji patch w istniejących zależnościach, nieruszane; sam nie uruchamiałem).
+Następny agent musi wiedzieć: T34 podmienia połączenie przez `updateActiveJourney` (bez resetu przełącznika i kadru); `useIncidentsData` pobiera zawsze pełną listę i filtruje lokalnie, nie przywracaj osobnych zapytań per filtr; dojść pieszych nie widać na zrzutach Gemini (trasy od przystanku do przystanku), a VoiceOver/TalkBack i pinezki na Androidzie nie były sprawdzane na sprzęcie.
