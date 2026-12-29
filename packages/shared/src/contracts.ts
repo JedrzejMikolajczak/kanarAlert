@@ -82,9 +82,22 @@ export const WalkLegSchema = z.object({
 });
 export type WalkLeg = z.infer<typeof WalkLegSchema>;
 
+export const RideRefSchema = z
+  .object({
+    tripId: z.string().min(1),
+    serviceDate: IsoDateSchema,
+    fromStopSequence: z.number().int().min(0),
+    toStopSequence: z.number().int().min(0),
+  })
+  .refine((ref) => ref.toStopSequence > ref.fromStopSequence, {
+    message: 'toStopSequence must be greater than fromStopSequence',
+  });
+export type RideRef = z.infer<typeof RideRefSchema>;
+
 export const RideLegStopSchema = z.object({
   name: z.string().min(1),
   at: IsoDateTimeSchema,
+  scheduledAt: IsoDateTimeSchema,
 });
 export type RideLegStop = z.infer<typeof RideLegStopSchema>;
 
@@ -98,6 +111,11 @@ export const RideLegSchema = z.object({
   to: z.string().min(1),
   departAt: IsoDateTimeSchema,
   arriveAt: IsoDateTimeSchema,
+  scheduledDepartAt: IsoDateTimeSchema,
+  scheduledArriveAt: IsoDateTimeSchema,
+  delayS: z.number().int().nullable(),
+  realtime: z.boolean(),
+  ref: RideRefSchema,
   stops: z.array(RideLegStopSchema),
   path: z.array(LatLonSchema),
 });
@@ -324,6 +342,44 @@ export const PlanResponseSchema = z.object({
   journeys: z.array(JourneySchema).max(5),
 });
 export type PlanResponse = z.infer<typeof PlanResponseSchema>;
+
+// POST /v1/plan/refresh
+export const PlanRefreshJourneyInputSchema = z.object({
+  id: z.string().min(1),
+  rides: z.array(RideRefSchema).min(1).max(4),
+});
+export type PlanRefreshJourneyInput = z.infer<typeof PlanRefreshJourneyInputSchema>;
+
+export const PlanRefreshBodySchema = z.object({
+  journeys: z.array(PlanRefreshJourneyInputSchema).min(1).max(5),
+});
+export type PlanRefreshBody = z.infer<typeof PlanRefreshBodySchema>;
+
+export const RefreshedRideSchema = z.object({
+  ref: RideRefSchema,
+  departAt: IsoDateTimeSchema,
+  arriveAt: IsoDateTimeSchema,
+  scheduledDepartAt: IsoDateTimeSchema,
+  scheduledArriveAt: IsoDateTimeSchema,
+  delayS: z.number().int().nullable(),
+  realtime: z.boolean(),
+  canceled: z.boolean(),
+  stops: z.array(RideLegStopSchema),
+});
+export type RefreshedRide = z.infer<typeof RefreshedRideSchema>;
+
+export const RefreshedJourneySchema = z.object({
+  id: z.string().min(1),
+  found: z.boolean(),
+  rides: z.array(RefreshedRideSchema.nullable()),
+  missedTransferIndex: z.number().int().min(0).nullable(),
+});
+export type RefreshedJourney = z.infer<typeof RefreshedJourneySchema>;
+
+export const PlanRefreshResponseSchema = z.object({
+  journeys: z.array(RefreshedJourneySchema),
+});
+export type PlanRefreshResponse = z.infer<typeof PlanRefreshResponseSchema>;
 
 // POST /v1/report-suggestions
 export const ReportSuggestionsBodySchema = LatLonSchema;

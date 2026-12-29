@@ -1,21 +1,24 @@
 import type { Clock } from '../clock';
 import type { RtMode } from '../config';
 import { createLiveDelayService } from './live';
-import { createSimulatedDelayProvider } from './simulated';
-import type { RtDelayService, RtLogger } from './types';
+import { createSimulatedRtSnapshot } from './simulated';
+import { EMPTY_RT_SNAPSHOT, type RtDelayService, type RtLogger } from './types';
 
 export {
   buildLiveDelaySnapshot,
   createLiveDelayService,
+  createRtSnapshotFromLiveSnapshot,
   DEFAULT_FETCH_TIMEOUT_MS,
   DEFAULT_MAX_AGE_MS,
   DEFAULT_MAX_BODY_BYTES,
   DEFAULT_REFRESH_INTERVAL_MS,
   lookupDelayInSnapshot,
+  lookupTripStopStateInSnapshot,
   normalizeLiveDelay,
   type LiveDelayService,
   type LiveDelayServiceOptions,
   type LiveDelaySnapshot,
+  type LiveTripUpdate,
   type NormalizedStopDelayEntry,
 } from './live';
 export {
@@ -29,13 +32,41 @@ export {
   type EncodeTripUpdateInput,
 } from './protobuf';
 export {
+  computeTripRtApplicabilityWindow,
+  computeTripRtSchedule,
+  isRtApplicableToTripInstance,
+  RT_MAX_PAST_SCHEDULED_END_MS,
+  RT_START_HORIZON_MS,
+  type ComputedTripRtSchedule,
+  type ComputeTripRtScheduleInput,
+  type TripApplicabilityInput,
+  type TripApplicabilityWindow,
+} from './rules';
+export {
   createSimulatedDelayProvider,
+  createSimulatedRtSnapshot,
   DEFAULT_DELAYED_RATIO,
   DEFAULT_SIMULATED_SEED,
   MAX_SIMULATED_DELAY_S,
   type SimulatedDelayOptions,
 } from './simulated';
-export type { GetTripStopDelay, RtDelayService, RtLogger } from './types';
+export {
+  CANCELED_RT_STATE,
+  createRtProviderFromGetDelay,
+  createRtSnapshotFromGetDelay,
+  defaultGetTripStopDelay,
+  EMPTY_RT_SNAPSHOT,
+  OFF_RT_PROVIDER,
+  PASSED_RT_STATE,
+  SCHEDULED_RT_STATE,
+  SKIPPED_RT_STATE,
+  type GetTripStopDelay,
+  type RtDelayProvider,
+  type RtDelayService,
+  type RtLogger,
+  type RtSnapshot,
+  type TripStopRtState,
+} from './types';
 
 export interface CreateRtDelayServiceOptions {
   mode: RtMode;
@@ -63,15 +94,18 @@ export function createRtDelayService(options: CreateRtDelayServiceOptions): RtDe
     return {
       mode: 'off',
       getDelay: () => null,
+      getSnapshot: () => EMPTY_RT_SNAPSHOT,
       start: noop,
       stop: noop,
     };
   }
 
   if (options.mode === 'simulated') {
+    const simulatedSnapshot = createSimulatedRtSnapshot({ seed: options.seed });
     return {
       mode: 'simulated',
-      getDelay: createSimulatedDelayProvider({ seed: options.seed }),
+      getDelay: simulatedSnapshot.getDelay,
+      getSnapshot: () => simulatedSnapshot,
       start: noop,
       stop: noop,
     };

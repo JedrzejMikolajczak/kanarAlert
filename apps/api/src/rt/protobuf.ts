@@ -2,11 +2,13 @@ import { PbfReader, PbfWriter } from 'pbf';
 
 export interface DecodedStopTimeUpdate {
   stopSequence: number;
-  delayS: number;
+  delayS: number | null;
+  skipped: boolean;
 }
 
 export interface DecodedTripUpdate {
   tripId: string;
+  canceled: boolean;
   stopTimeUpdates: DecodedStopTimeUpdate[];
 }
 
@@ -112,13 +114,18 @@ function readTripUpdateField(tag: number, obj: RawTripUpdate, pbf: PbfReader): v
       scheduleRelationship: 0,
     };
     pbf.readMessage(readStopTimeUpdateField, stu);
-    if (
-      stu.scheduleRelationship === STOP_TIME_SCHEDULE_SKIPPED ||
-      stu.scheduleRelationship === STOP_TIME_SCHEDULE_NO_DATA
-    ) {
+    if (!stu.hasStopSequence) {
       return;
     }
-    if (!stu.hasStopSequence) {
+    if (stu.scheduleRelationship === STOP_TIME_SCHEDULE_NO_DATA) {
+      return;
+    }
+    if (stu.scheduleRelationship === STOP_TIME_SCHEDULE_SKIPPED) {
+      obj.stopTimeUpdates.push({
+        stopSequence: stu.stopSequence,
+        delayS: null,
+        skipped: true,
+      });
       return;
     }
     const delayS = stu.arrivalDelayS ?? stu.departureDelayS;
@@ -126,6 +133,7 @@ function readTripUpdateField(tag: number, obj: RawTripUpdate, pbf: PbfReader): v
       obj.stopTimeUpdates.push({
         stopSequence: stu.stopSequence,
         delayS,
+        skipped: false,
       });
     }
   }
@@ -152,12 +160,21 @@ function readFeedMessageField(tag: number, obj: RawFeedMessage, pbf: PbfReader):
       return;
     }
     const { tripId, scheduleRelationship } = entity.tripUpdate.trip;
-    if (tripId.length === 0 || scheduleRelationship === TRIP_SCHEDULE_CANCELED) {
+    if (tripId.length === 0) {
+      return;
+    }
+    if (scheduleRelationship === TRIP_SCHEDULE_CANCELED) {
+      obj.tripUpdates.push({
+        tripId,
+        canceled: true,
+        stopTimeUpdates: [],
+      });
       return;
     }
     if (entity.tripUpdate.stopTimeUpdates.length > 0) {
       obj.tripUpdates.push({
         tripId,
+        canceled: false,
         stopTimeUpdates: entity.tripUpdate.stopTimeUpdates,
       });
     }

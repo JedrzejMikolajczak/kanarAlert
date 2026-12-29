@@ -1,4 +1,9 @@
-import type { GetTripStopDelay } from './types';
+import {
+  SCHEDULED_RT_STATE,
+  type GetTripStopDelay,
+  type RtSnapshot,
+  type TripStopRtState,
+} from './types';
 
 export const DEFAULT_SIMULATED_SEED = 'kanaralert-demo-rt-v1';
 export const DEFAULT_DELAYED_RATIO = 0.4;
@@ -37,6 +42,48 @@ function hashToUnitFloat(hash: number): number {
 }
 
 /**
+ * Tworzy niemutowalny snapshot symulowanych opóźnień dla trybu demo (`RT_MODE=simulated`).
+ */
+export function createSimulatedRtSnapshot(options: SimulatedDelayOptions = {}): RtSnapshot {
+  const seed = options.seed ?? DEFAULT_SIMULATED_SEED;
+  const delayedRatio = options.delayedRatio ?? DEFAULT_DELAYED_RATIO;
+  const maxDelayS = options.maxDelayS ?? MAX_SIMULATED_DELAY_S;
+
+  const seedHashA = hashString32(`${seed}#select`, 0x811c9dc5);
+  const seedHashB = hashString32(`${seed}#delay`, 0x9e3779b9);
+
+  const computeDelay = (tripId: string): number | null => {
+    const selectValue = hashToUnitFloat(hashString32(tripId, seedHashA));
+    if (selectValue >= delayedRatio) {
+      return null;
+    }
+
+    const delayValue = hashToUnitFloat(hashString32(tripId, seedHashB));
+    return Math.floor(delayValue * (maxDelayS + 1));
+  };
+
+  return {
+    version: `simulated:${seed}:${delayedRatio}:${maxDelayS}`,
+    hasData: delayedRatio > 0,
+    hasTripUpdate(tripId: string): boolean {
+      return hashToUnitFloat(hashString32(tripId, seedHashA)) < delayedRatio;
+    },
+    getTripStopState(tripId: string, _stopSequence: number): TripStopRtState {
+      void _stopSequence;
+      const delayS = computeDelay(tripId);
+      if (delayS === null) {
+        return SCHEDULED_RT_STATE;
+      }
+      return { status: 'realtime', delayS };
+    },
+    getDelay(tripId: string, _stopSequence: number): number | null {
+      void _stopSequence;
+      return computeDelay(tripId);
+    },
+  };
+}
+
+/**
  * Tworzy powtarzalny provider symulowanych opóźnień dla trybu demo (`RT_MODE=simulated`).
  *
  * Zasady:
@@ -49,21 +96,6 @@ function hashToUnitFloat(hash: number): number {
 export function createSimulatedDelayProvider(
   options: SimulatedDelayOptions = {},
 ): GetTripStopDelay {
-  const seed = options.seed ?? DEFAULT_SIMULATED_SEED;
-  const delayedRatio = options.delayedRatio ?? DEFAULT_DELAYED_RATIO;
-  const maxDelayS = options.maxDelayS ?? MAX_SIMULATED_DELAY_S;
-
-  const seedHashA = hashString32(`${seed}#select`, 0x811c9dc5);
-  const seedHashB = hashString32(`${seed}#delay`, 0x9e3779b9);
-
-  return (tripId: string, _stopSequence: number): number | null => {
-    void _stopSequence;
-    const selectValue = hashToUnitFloat(hashString32(tripId, seedHashA));
-    if (selectValue >= delayedRatio) {
-      return null;
-    }
-
-    const delayValue = hashToUnitFloat(hashString32(tripId, seedHashB));
-    return Math.floor(delayValue * (maxDelayS + 1));
-  };
+  const snapshot = createSimulatedRtSnapshot(options);
+  return snapshot.getDelay;
 }

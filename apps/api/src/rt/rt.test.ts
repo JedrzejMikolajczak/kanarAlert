@@ -12,15 +12,20 @@ import { importGtfsFromZip } from '../gtfs/import';
 import { buildZipFromDir, FICTIONAL_MINI_GTFS_DIR } from '../gtfs/importTestHelpers';
 import {
   buildLiveDelaySnapshot,
+  computeTripRtSchedule,
   createLiveDelayService,
   createRtDelayService,
+  createRtSnapshotFromLiveSnapshot,
   createSimulatedDelayProvider,
   decodeTripUpdatesFeed,
   DEFAULT_MAX_AGE_MS,
   encodeTripUpdatesFeed,
+  isRtApplicableToTripInstance,
   lookupDelayInSnapshot,
+  lookupTripStopStateInSnapshot,
   MAX_SIMULATED_DELAY_S,
   normalizeLiveDelay,
+  RT_START_HORIZON_MS,
 } from './index';
 
 function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -210,10 +215,143 @@ describe('GTFS-RT protobuf decoding and delay lookup rules', () => {
     expect(lookupDelayInSnapshot(snapshot, 'TRIP_MULTI', 7, nowMs)).toBe(240);
     expect(lookupDelayInSnapshot(snapshot, 'TRIP_MULTI', 9, nowMs)).toBe(240);
 
-    // Ignorowane
+    // Ignorowane przez lookupDelayInSnapshot (zwraca null), ale widoczne w pełnym stanie RT
     expect(lookupDelayInSnapshot(snapshot, 'TRIP_DELETED', 0, nowMs)).toBeNull();
     expect(lookupDelayInSnapshot(snapshot, 'TRIP_CANCELED', 0, nowMs)).toBeNull();
     expect(lookupDelayInSnapshot(snapshot, 'TRIP_SKIPPED', 1, nowMs)).toBeNull();
+
+    expect(lookupTripStopStateInSnapshot(snapshot, 'TRIP_DELETED', 0, nowMs)).toEqual({
+      status: 'scheduled',
+    });
+    expect(lookupTripStopStateInSnapshot(snapshot, 'TRIP_CANCELED', 0, nowMs)).toEqual({
+      status: 'canceled',
+    });
+    expect(lookupTripStopStateInSnapshot(snapshot, 'TRIP_SKIPPED', 1, nowMs)).toEqual({
+      status: 'skipped',
+    });
+    // Pojedynczy wpis SKIPPED na przystanku 1 nie oznacza, że pojazd minął przystanek 0
+    expect(lookupTripStopStateInSnapshot(snapshot, 'TRIP_SKIPPED', 0, nowMs)).toEqual({
+      status: 'scheduled',
+    });
+    // Przystanki przed zgłoszonym stop_sequence opóźnienia są oznaczone jako minięte (passed)
+    expect(lookupTripStopStateInSnapshot(snapshot, 'TRIP_DELAYED', 4, nowMs)).toEqual({
+      status: 'passed',
+    });
+    expect(lookupTripStopStateInSnapshot(snapshot, 'TRIP_DELAYED', 5, nowMs)).toEqual({
+      status: 'realtime',
+      delayS: 180,
+    });
+  });
+
+  it('enforces shared 120-min applicability rule and monotonic trip times across multi-entry updates', () => {
+    const nowMs = Date.parse('2026-12-16T15:30:00+01:00');
+    const min = 60_000;
+
+    // Granica 120 min przed startem
+    expect(
+      isRtApplicableToTripInstance({
+        scheduledStartMs: nowMs + RT_START_HORIZON_MS,
+        scheduledEndMs: nowMs + RT_START_HORIZON_MS + 30 * min,
+        nowMs,
+      }),
+    ).toBe(true);
+    expect(
+      isRtApplicableToTripInstance({
+        scheduledStartMs: nowMs + RT_START_HORIZON_MS + 1,
+        scheduledEndMs: nowMs + RT_START_HORIZON_MS + 30 * min,
+        nowMs,
+      }),
+    ).toBe(false);
+
+    // Kurs rozkładowo zakończony 10 min temu, ale z opóźnieniem +15 min nadal jedzie
+    expect(
+      isRtApplicableToTripInstance({
+        scheduledStartMs: nowMs - 40 * min,
+        scheduledEndMs: nowMs - 10 * min,
+        maxPositiveDelayS: 15 * 60,
+        nowMs,
+      }),
+    ).toBe(true);
+
+    // Kurs z poprzedniego dnia (zakończony 23 h temu) nigdy nie dostaje dzisiejszego opóźnienia
+    expect(
+      isRtApplicableToTripInstance({
+        scheduledStartMs: nowMs - 24 * 60 * min,
+        scheduledEndMs: nowMs - 23 * 60 * min,
+        maxPositiveDelayS: 24 * 3600,
+        nowMs,
+      }),
+    ).toBe(false);
+
+    // Kurs przyspieszony (ujemne opóźnienie) nadal podlega RT, żeby został odrzucony jako odjechały
+    expect(
+      isRtApplicableToTripInstance({
+        scheduledStartMs: nowMs - 15 * min,
+        scheduledEndMs: nowMs + 5 * min,
+        maxPositiveDelayS: 0,
+        nowMs,
+      }),
+    ).toBe(true);
+
+    // Monotoniczność przy wielu wpisach: stop 1 ma +600 s (15:45), stop 2 ma +120 s (15:40 -> podciągnięty do 15:45)
+    // oraz przystanek 0 jako passed nie blokuje wcześniejszego przyspieszenia na przystanku 1
+    const feedTs = 1_797_957_600;
+    const pb = encodeTripUpdatesFeed({
+      timestampS: feedTs,
+      tripUpdates: [
+        {
+          tripId: 'T_MONO',
+          stopTimeUpdates: [
+            { stopSequence: 1, arrivalDelayS: 600 },
+            { stopSequence: 2, arrivalDelayS: 120 },
+          ],
+        },
+        {
+          tripId: 'T_EARLY',
+          stopTimeUpdates: [{ stopSequence: 1, arrivalDelayS: -180 }],
+        },
+      ],
+    });
+    const liveSnap = buildLiveDelaySnapshot(decodeTripUpdatesFeed(pb))!;
+    const rtSnap = createRtSnapshotFromLiveSnapshot(liveSnap, 'live:test');
+    const originMs = Date.parse('2026-12-16T00:00:00+01:00');
+    const h = 3600;
+
+    const mono = computeTripRtSchedule({
+      tripId: 'T_MONO',
+      originMs,
+      stopSequences: [0, 1, 2, 3],
+      schedArrS: [15 * h + 30 * 60, 15 * h + 35 * 60, 15 * h + 38 * 60, 15 * h + 42 * 60],
+      schedDepS: [15 * h + 30 * 60, 15 * h + 35 * 60, 15 * h + 38 * 60, 15 * h + 42 * 60],
+      nowMs,
+      rtSnapshot: rtSnap,
+    });
+    expect(mono.applicable).toBe(true);
+    expect(Array.from(mono.passed)).toEqual([1, 0, 0, 0]);
+    // Stop 1: 15:35 + 10m = 15:45; Stop 2: 15:38 + 2m = 15:40 -> clamped to 15:45; Stop 3: 15:42 + 2m = 15:44 -> clamped to 15:45
+    expect(mono.expArrS[1]).toBe(15 * h + 45 * 60);
+    expect(mono.expArrS[2]).toBe(15 * h + 45 * 60);
+    expect(mono.expArrS[3]).toBe(15 * h + 45 * 60);
+    expect(mono.expDepS[2]!).toBeGreaterThanOrEqual(mono.expDepS[1]!);
+    expect(mono.expDepS[3]!).toBeGreaterThanOrEqual(mono.expDepS[2]!);
+
+    // Przystanek 0 (15:30, passed) nie może podciągnąć przyspieszonego przystanku 1 (15:32 - 3m = 15:29) do 15:30,
+    // a sam dostaje spójną przewidywaną godzinę (15:30 - 3m = 15:27 <= 15:29), zachowując monotoniczność.
+    const early = computeTripRtSchedule({
+      tripId: 'T_EARLY',
+      originMs,
+      stopSequences: [0, 1, 2],
+      schedArrS: [15 * h + 30 * 60, 15 * h + 32 * 60, 15 * h + 36 * 60],
+      schedDepS: [15 * h + 30 * 60, 15 * h + 32 * 60, 15 * h + 36 * 60],
+      nowMs,
+      rtSnapshot: rtSnap,
+    });
+    expect(Array.from(early.passed)).toEqual([1, 0, 0]);
+    expect(Array.from(early.realtime)).toEqual([1, 1, 1]);
+    expect(early.expDepS[0]).toBe(15 * h + 27 * 60);
+    expect(early.expDepS[1]).toBe(15 * h + 29 * 60);
+    expect(early.expArrS[2]).toBe(15 * h + 33 * 60);
+    expect(early.expDepS[0]!).toBeLessThanOrEqual(early.expArrS[1]!);
   });
 
   it('expires data strictly after 3 minutes from header.timestamp', () => {

@@ -12,6 +12,7 @@ import type {
   LinesResponse,
   LoginResponse,
   NearbyStopsResponse,
+  PlanRefreshResponse,
   PlanResponse,
   RegisterResponse,
   ReportSuggestionsResponse,
@@ -170,11 +171,11 @@ export const mockDepartures: StopDeparturesResponse = {
 
 export const mockPlan: PlanResponse = {
   journeys: [
-    // Połączenie bezpośrednie: Politechnika -> Os. Sobieskiego (tramwaj 16)
+    // 1. Połączenie opóźnione na żywo: Politechnika -> Os. Sobieskiego (tramwaj 16, +3 min)
     {
       id: 'journey-direct-16',
-      departAt: '2026-12-16T15:33:00+01:00',
-      arriveAt: '2026-12-16T15:54:00+01:00',
+      departAt: '2026-12-16T15:36:00+01:00',
+      arriveAt: '2026-12-16T15:57:00+01:00',
       durationS: 21 * 60,
       transfers: 0,
       walkM: 120,
@@ -183,8 +184,8 @@ export const mockPlan: PlanResponse = {
           kind: 'walk',
           from: 'Politechnika',
           to: 'Politechnika (peron)',
-          departAt: '2026-12-16T15:33:00+01:00',
-          arriveAt: '2026-12-16T15:35:00+01:00',
+          departAt: '2026-12-16T15:36:00+01:00',
+          arriveAt: '2026-12-16T15:38:00+01:00',
           distanceM: 120,
           path: [
             { lat: 52.4034, lon: 16.95 },
@@ -199,13 +200,39 @@ export const mockPlan: PlanResponse = {
           color: '#1D4ED8',
           from: 'Politechnika',
           to: 'Os. Sobieskiego',
-          departAt: '2026-12-16T15:35:00+01:00',
-          arriveAt: '2026-12-16T15:54:00+01:00',
+          departAt: '2026-12-16T15:38:00+01:00',
+          arriveAt: '2026-12-16T15:57:00+01:00',
+          scheduledDepartAt: '2026-12-16T15:35:00+01:00',
+          scheduledArriveAt: '2026-12-16T15:54:00+01:00',
+          delayS: 180,
+          realtime: true,
+          ref: {
+            tripId: 'mock-trip-16-1535',
+            serviceDate: '2026-12-16',
+            fromStopSequence: 1,
+            toStopSequence: 4,
+          },
           stops: [
-            { name: 'Politechnika', at: '2026-12-16T15:35:00+01:00' },
-            { name: 'Rondo Kaponiera', at: '2026-12-16T15:42:00+01:00' },
-            { name: 'Most Teatralny', at: '2026-12-16T15:44:00+01:00' },
-            { name: 'Os. Sobieskiego', at: '2026-12-16T15:54:00+01:00' },
+            {
+              name: 'Politechnika',
+              at: '2026-12-16T15:38:00+01:00',
+              scheduledAt: '2026-12-16T15:35:00+01:00',
+            },
+            {
+              name: 'Rondo Kaponiera',
+              at: '2026-12-16T15:45:00+01:00',
+              scheduledAt: '2026-12-16T15:42:00+01:00',
+            },
+            {
+              name: 'Most Teatralny',
+              at: '2026-12-16T15:47:00+01:00',
+              scheduledAt: '2026-12-16T15:44:00+01:00',
+            },
+            {
+              name: 'Os. Sobieskiego',
+              at: '2026-12-16T15:57:00+01:00',
+              scheduledAt: '2026-12-16T15:54:00+01:00',
+            },
           ],
           path: [
             { lat: 52.4036, lon: 16.9494 },
@@ -216,7 +243,7 @@ export const mockPlan: PlanResponse = {
         },
       ],
     },
-    // Połączenie z przesiadką: Politechnika -> Rondo Kaponiera (5) -> Os. Sobieskiego (15)
+    // 2. Połączenie punktualne na żywo z przesiadką: Politechnika -> Rondo Kaponiera (5) -> Os. Sobieskiego (15)
     {
       id: 'journey-transfer-5-15',
       departAt: '2026-12-16T15:36:00+01:00',
@@ -235,9 +262,27 @@ export const mockPlan: PlanResponse = {
           to: 'Rondo Kaponiera',
           departAt: '2026-12-16T15:36:00+01:00',
           arriveAt: '2026-12-16T15:44:00+01:00',
+          scheduledDepartAt: '2026-12-16T15:36:00+01:00',
+          scheduledArriveAt: '2026-12-16T15:44:00+01:00',
+          delayS: 0,
+          realtime: true,
+          ref: {
+            tripId: 'mock-trip-5-1536',
+            serviceDate: '2026-12-16',
+            fromStopSequence: 2,
+            toStopSequence: 6,
+          },
           stops: [
-            { name: 'Politechnika', at: '2026-12-16T15:36:00+01:00' },
-            { name: 'Rondo Kaponiera', at: '2026-12-16T15:44:00+01:00' },
+            {
+              name: 'Politechnika',
+              at: '2026-12-16T15:36:00+01:00',
+              scheduledAt: '2026-12-16T15:36:00+01:00',
+            },
+            {
+              name: 'Rondo Kaponiera',
+              at: '2026-12-16T15:44:00+01:00',
+              scheduledAt: '2026-12-16T15:44:00+01:00',
+            },
           ],
           path: [
             { lat: 52.4036, lon: 16.9494 },
@@ -266,10 +311,32 @@ export const mockPlan: PlanResponse = {
           to: 'Os. Sobieskiego',
           departAt: '2026-12-16T15:49:00+01:00',
           arriveAt: '2026-12-16T16:02:00+01:00',
+          scheduledDepartAt: '2026-12-16T15:49:00+01:00',
+          scheduledArriveAt: '2026-12-16T16:02:00+01:00',
+          delayS: 0,
+          realtime: true,
+          ref: {
+            tripId: 'mock-trip-15-1549',
+            serviceDate: '2026-12-16',
+            fromStopSequence: 5,
+            toStopSequence: 12,
+          },
           stops: [
-            { name: 'Rondo Kaponiera', at: '2026-12-16T15:49:00+01:00' },
-            { name: 'Most Teatralny', at: '2026-12-16T15:51:00+01:00' },
-            { name: 'Os. Sobieskiego', at: '2026-12-16T16:02:00+01:00' },
+            {
+              name: 'Rondo Kaponiera',
+              at: '2026-12-16T15:49:00+01:00',
+              scheduledAt: '2026-12-16T15:49:00+01:00',
+            },
+            {
+              name: 'Most Teatralny',
+              at: '2026-12-16T15:51:00+01:00',
+              scheduledAt: '2026-12-16T15:51:00+01:00',
+            },
+            {
+              name: 'Os. Sobieskiego',
+              at: '2026-12-16T16:02:00+01:00',
+              scheduledAt: '2026-12-16T16:02:00+01:00',
+            },
           ],
           path: [
             { lat: 52.4079, lon: 16.9125 },
@@ -278,6 +345,181 @@ export const mockPlan: PlanResponse = {
           ],
         },
       ],
+    },
+    // 3. Połączenie z samego rozkładu (brak danych na żywo): Politechnika -> Os. Sobieskiego (tramwaj 16)
+    {
+      id: 'journey-direct-16-scheduled',
+      departAt: '2026-12-16T15:50:00+01:00',
+      arriveAt: '2026-12-16T16:09:00+01:00',
+      durationS: 19 * 60,
+      transfers: 0,
+      walkM: 0,
+      legs: [
+        {
+          kind: 'ride',
+          line: '16',
+          mode: 'tram',
+          headsign: 'Os. Sobieskiego',
+          color: '#1D4ED8',
+          from: 'Politechnika',
+          to: 'Os. Sobieskiego',
+          departAt: '2026-12-16T15:50:00+01:00',
+          arriveAt: '2026-12-16T16:09:00+01:00',
+          scheduledDepartAt: '2026-12-16T15:50:00+01:00',
+          scheduledArriveAt: '2026-12-16T16:09:00+01:00',
+          delayS: null,
+          realtime: false,
+          ref: {
+            tripId: 'mock-trip-16-1550',
+            serviceDate: '2026-12-16',
+            fromStopSequence: 1,
+            toStopSequence: 4,
+          },
+          stops: [
+            {
+              name: 'Politechnika',
+              at: '2026-12-16T15:50:00+01:00',
+              scheduledAt: '2026-12-16T15:50:00+01:00',
+            },
+            {
+              name: 'Rondo Kaponiera',
+              at: '2026-12-16T15:57:00+01:00',
+              scheduledAt: '2026-12-16T15:57:00+01:00',
+            },
+            {
+              name: 'Most Teatralny',
+              at: '2026-12-16T15:59:00+01:00',
+              scheduledAt: '2026-12-16T15:59:00+01:00',
+            },
+            {
+              name: 'Os. Sobieskiego',
+              at: '2026-12-16T16:09:00+01:00',
+              scheduledAt: '2026-12-16T16:09:00+01:00',
+            },
+          ],
+          path: [
+            { lat: 52.4036, lon: 16.9494 },
+            { lat: 52.4079, lon: 16.9125 },
+            { lat: 52.4119, lon: 16.9127 },
+            { lat: 52.4638, lon: 16.9142 },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+export const mockPlanRefresh: PlanRefreshResponse = {
+  journeys: [
+    {
+      id: 'journey-direct-16',
+      found: true,
+      rides: [
+        {
+          ref: {
+            tripId: 'mock-trip-16-1535',
+            serviceDate: '2026-12-16',
+            fromStopSequence: 1,
+            toStopSequence: 4,
+          },
+          departAt: '2026-12-16T15:39:00+01:00',
+          arriveAt: '2026-12-16T15:58:00+01:00',
+          scheduledDepartAt: '2026-12-16T15:35:00+01:00',
+          scheduledArriveAt: '2026-12-16T15:54:00+01:00',
+          delayS: 240,
+          realtime: true,
+          canceled: false,
+          stops: [
+            {
+              name: 'Politechnika',
+              at: '2026-12-16T15:39:00+01:00',
+              scheduledAt: '2026-12-16T15:35:00+01:00',
+            },
+            {
+              name: 'Rondo Kaponiera',
+              at: '2026-12-16T15:46:00+01:00',
+              scheduledAt: '2026-12-16T15:42:00+01:00',
+            },
+            {
+              name: 'Most Teatralny',
+              at: '2026-12-16T15:48:00+01:00',
+              scheduledAt: '2026-12-16T15:44:00+01:00',
+            },
+            {
+              name: 'Os. Sobieskiego',
+              at: '2026-12-16T15:58:00+01:00',
+              scheduledAt: '2026-12-16T15:54:00+01:00',
+            },
+          ],
+        },
+      ],
+      missedTransferIndex: null,
+    },
+    {
+      id: 'journey-transfer-5-15',
+      found: true,
+      rides: [
+        {
+          ref: {
+            tripId: 'mock-trip-5-1536',
+            serviceDate: '2026-12-16',
+            fromStopSequence: 2,
+            toStopSequence: 6,
+          },
+          departAt: '2026-12-16T15:42:00+01:00',
+          arriveAt: '2026-12-16T15:50:00+01:00',
+          scheduledDepartAt: '2026-12-16T15:36:00+01:00',
+          scheduledArriveAt: '2026-12-16T15:44:00+01:00',
+          delayS: 360,
+          realtime: true,
+          canceled: false,
+          stops: [
+            {
+              name: 'Politechnika',
+              at: '2026-12-16T15:42:00+01:00',
+              scheduledAt: '2026-12-16T15:36:00+01:00',
+            },
+            {
+              name: 'Rondo Kaponiera',
+              at: '2026-12-16T15:50:00+01:00',
+              scheduledAt: '2026-12-16T15:44:00+01:00',
+            },
+          ],
+        },
+        {
+          ref: {
+            tripId: 'mock-trip-15-1549',
+            serviceDate: '2026-12-16',
+            fromStopSequence: 5,
+            toStopSequence: 12,
+          },
+          departAt: '2026-12-16T15:49:00+01:00',
+          arriveAt: '2026-12-16T16:02:00+01:00',
+          scheduledDepartAt: '2026-12-16T15:49:00+01:00',
+          scheduledArriveAt: '2026-12-16T16:02:00+01:00',
+          delayS: 0,
+          realtime: true,
+          canceled: false,
+          stops: [
+            {
+              name: 'Rondo Kaponiera',
+              at: '2026-12-16T15:49:00+01:00',
+              scheduledAt: '2026-12-16T15:49:00+01:00',
+            },
+            {
+              name: 'Most Teatralny',
+              at: '2026-12-16T15:51:00+01:00',
+              scheduledAt: '2026-12-16T15:51:00+01:00',
+            },
+            {
+              name: 'Os. Sobieskiego',
+              at: '2026-12-16T16:02:00+01:00',
+              scheduledAt: '2026-12-16T16:02:00+01:00',
+            },
+          ],
+        },
+      ],
+      missedTransferIndex: 0,
     },
   ],
 };
@@ -423,6 +665,7 @@ export const PUBLIC_ENDPOINT_MOCKS = {
   departures: mockDepartures,
   lines: mockLines,
   plan: mockPlan,
+  planRefresh: mockPlanRefresh,
   reportSuggestions: mockReportSuggestions,
   incidents: mockIncidents,
   incidentDetail: mockIncidentDetail,

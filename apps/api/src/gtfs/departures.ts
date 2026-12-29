@@ -9,21 +9,25 @@ import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { AppError, parseOrThrow } from '../appErrors';
 import { formatWarsawIso } from '../clock';
+import {
+  computeTripRtSchedule,
+  createRtSnapshotFromGetDelay,
+  defaultGetTripStopDelay,
+  EMPTY_RT_SNAPSHOT,
+  type ComputedTripRtSchedule,
+  type GetTripStopDelay,
+  type RtDelayProvider,
+  type RtSnapshot,
+} from '../rt';
 import { getActiveServiceIds, serviceDayOriginUtcMs, toWarsawGtfsDate } from './importHelpers';
 import { routeTypeToMode } from './lines';
 import { getStopGroupById } from './stops';
 
-/**
- * Interfejs podpięcia opóźnień na żywo (T13).
- * Zwraca opóźnienie w sekundach albo `null`, gdy brak danych na żywo.
- */
-export type GetTripStopDelay = (tripId: string, stopSequence: number) => number | null;
-
-export const defaultGetTripStopDelay: GetTripStopDelay = () => null;
+export { defaultGetTripStopDelay, type GetTripStopDelay };
 
 /**
  * Maksymalne przesunięcie wstecz (w sekundach) przy pobieraniu kandydatów,
- * gdy podłączony jest provider opóźnień (T13 może opóźnić kurs, który rozkładowo już odjechał).
+ * gdy podłączony jest provider opóźnień (może opóźnić kurs, który rozkładowo już odjechał).
  */
 const REALTIME_LOOKBACK_SECONDS = 3600;
 
@@ -32,6 +36,8 @@ const REALTIME_LOOKBACK_SECONDS = 3600;
  * kursy z poprzedniego dnia nie mogą już występować (archiwum ZTM sięga 30:32:00 = 109 920 s).
  */
 const MAX_PREV_DAY_DEPARTURE_S = 36 * 3600;
+
+const SQLITE_IN_CHUNK_SIZE = 500;
 
 export interface InternalDepartureCandidate {
   tripId: string;
@@ -53,6 +59,21 @@ interface RawDepartureRow {
   trip_headsign: string;
   route_short_name: string;
   route_type: number;
+}
+
+interface RawTripStopTimeRow {
+  trip_id: string;
+  stop_sequence: number;
+  arrival_time_s: number;
+  departure_time_s: number;
+}
+
+interface TripScheduleEntry {
+  stopSequences: number[];
+  schedArrS: number[];
+  schedDepS: number[];
+  seqToIndex: Map<number, number>;
+  rt: ComputedTripRtSchedule;
 }
 
 function shiftGtfsDate(yyyymmdd: string, deltaDays: number): string {
@@ -157,15 +178,103 @@ function queryServiceDayDepartures(
     .all(groupId, minDepartureS, ...serviceIds, rowLimit) as RawDepartureRow[];
 }
 
-function applyDelayAndMapCandidate(
+/**
+ * Ładuje pełne `stop_times` wskazanych kursów i wyznacza ich monotoniczne godziny RT
+ * wspólną regułą `computeTripRtSchedule` (tą samą, której używa planer i `/v1/plan/refresh`).
+ */
+function loadTripRtSchedules(
+  db: Database.Database,
+  tripIds: readonly string[],
+  originMs: number,
+  nowMs: number,
+  rtSnapshot: RtSnapshot,
+): Map<string, TripScheduleEntry> {
+  const result = new Map<string, TripScheduleEntry>();
+  if (tripIds.length === 0 || !rtSnapshot.hasData) {
+    return result;
+  }
+
+  const byTrip = new Map<
+    string,
+    { stopSequences: number[]; schedArrS: number[]; schedDepS: number[] }
+  >();
+
+  for (let start = 0; start < tripIds.length; start += SQLITE_IN_CHUNK_SIZE) {
+    const chunk = tripIds.slice(start, start + SQLITE_IN_CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const rows = db
+      .prepare(
+        `SELECT trip_id, stop_sequence, arrival_time_s, departure_time_s
+         FROM gtfs_stop_times
+         WHERE trip_id IN (${placeholders})
+         ORDER BY trip_id ASC, stop_sequence ASC`,
+      )
+      .all(...chunk) as RawTripStopTimeRow[];
+
+    for (const row of rows) {
+      let bucket = byTrip.get(row.trip_id);
+      if (!bucket) {
+        bucket = { stopSequences: [], schedArrS: [], schedDepS: [] };
+        byTrip.set(row.trip_id, bucket);
+      }
+      bucket.stopSequences.push(row.stop_sequence);
+      bucket.schedArrS.push(row.arrival_time_s);
+      bucket.schedDepS.push(row.departure_time_s);
+    }
+  }
+
+  for (const [tripId, data] of byTrip) {
+    const rt = computeTripRtSchedule({
+      tripId,
+      originMs,
+      stopSequences: data.stopSequences,
+      schedArrS: data.schedArrS,
+      schedDepS: data.schedDepS,
+      nowMs,
+      rtSnapshot,
+    });
+    const seqToIndex = new Map<number, number>();
+    for (let i = 0; i < data.stopSequences.length; i += 1) {
+      seqToIndex.set(data.stopSequences[i]!, i);
+    }
+    result.set(tripId, {
+      stopSequences: data.stopSequences,
+      schedArrS: data.schedArrS,
+      schedDepS: data.schedDepS,
+      seqToIndex,
+      rt,
+    });
+  }
+
+  return result;
+}
+
+function mapCandidateRow(
   row: RawDepartureRow,
   originMs: number,
-  getDelay: GetTripStopDelay,
-): InternalDepartureCandidate {
+  tripSchedules: Map<string, TripScheduleEntry>,
+): InternalDepartureCandidate | null {
   const scheduledAtMs = originMs + row.departure_time_s * 1000;
-  const delayS = getDelay(row.trip_id, row.stop_sequence);
-  const realtime = delayS !== null;
-  const expectedAtMs = delayS !== null ? scheduledAtMs + delayS * 1000 : scheduledAtMs;
+  let expectedAtMs = scheduledAtMs;
+  let delayS: number | null = null;
+  let realtime = false;
+
+  const schedule = tripSchedules.get(row.trip_id);
+  if (schedule && schedule.rt.applicable) {
+    if (schedule.rt.canceled) {
+      return null;
+    }
+    const idx = schedule.seqToIndex.get(row.stop_sequence);
+    if (idx !== undefined) {
+      if (schedule.rt.passed[idx] === 1 || schedule.rt.skipped[idx] === 1) {
+        return null;
+      }
+      const expDepS = schedule.rt.expDepS[idx]!;
+      expectedAtMs = originMs + expDepS * 1000;
+      realtime = schedule.rt.realtime[idx] === 1;
+      delayS = realtime ? expDepS - row.departure_time_s : null;
+    }
+  }
 
   const stopHeadsign = row.stop_headsign?.trim() ?? '';
   const tripHeadsign = row.trip_headsign.trim();
@@ -204,11 +313,26 @@ export interface GetStopDeparturesOptions {
   nowMs: number;
   limit: number;
   getDelay?: GetTripStopDelay;
+  rtProvider?: RtDelayProvider;
+  rtSnapshot?: RtSnapshot;
   /**
-   * Pozwala pobrać kandydatów sprzed `nowMs` (np. dla opóźnionych kursów w T13).
-   * Domyślnie 0, gdy używany jest domyślny provider bez opóźnień, oraz 3600 s dla własnego providera.
+   * Pozwala pobrać kandydatów sprzed `nowMs` (np. dla opóźnionych kursów).
+   * Domyślnie 0, gdy brak aktywnych danych RT, oraz 3600 s przy włączonym RT.
    */
   lookbackSeconds?: number;
+}
+
+function resolveDeparturesRtSnapshot(options: GetStopDeparturesOptions): RtSnapshot {
+  if (options.rtSnapshot) {
+    return options.rtSnapshot;
+  }
+  if (options.rtProvider) {
+    return options.rtProvider.getSnapshot();
+  }
+  if (options.getDelay) {
+    return createRtSnapshotFromGetDelay(options.getDelay);
+  }
+  return EMPTY_RT_SNAPSHOT;
 }
 
 /**
@@ -225,10 +349,9 @@ export function getStopDepartures(
     throw new AppError('NOT_FOUND');
   }
 
-  const getDelay = options.getDelay ?? defaultGetTripStopDelay;
-  const hasCustomDelayProvider = options.getDelay !== undefined;
+  const rtSnapshot = resolveDeparturesRtSnapshot(options);
   const lookbackSeconds =
-    options.lookbackSeconds ?? (hasCustomDelayProvider ? REALTIME_LOOKBACK_SECONDS : 0);
+    options.lookbackSeconds ?? (rtSnapshot.hasData ? REALTIME_LOOKBACK_SECONDS : 0);
 
   const todayDate = toWarsawGtfsDate(options.nowMs);
   const yesterdayDate = shiftGtfsDate(todayDate, -1);
@@ -236,7 +359,7 @@ export function getStopDepartures(
 
   const candidates: InternalDepartureCandidate[] = [];
   // Okno przeszłe [now - lookback, now) pobieramy osobno bez LIMIT, żeby gęsty przystanek nie uciął przyszłych odjazdów.
-  // Dla okna przyszłego [now, +∞) z hookiem opóźnień dodajemy zapas na przestawienie kolejności przez opóźnienia.
+  // Dla okna przyszłego [now, +∞) z hookiem opóźnień dodajemy zapas na przestawienie kolejności lub odwołania.
   const futureFetchLimit =
     lookbackSeconds > 0 ? Math.max(options.limit * 2, options.limit + 50) : options.limit;
 
@@ -257,13 +380,12 @@ export function getStopDepartures(
       return;
     }
 
+    const dayRows: RawDepartureRow[] = [];
+
     if (lookbackSeconds > 0 && pastMinS < futureMinS) {
       const pastRows = queryServiceDayPastWindow(db, stop.id, serviceIds, pastMinS, futureMinS);
       for (const row of pastRows) {
-        const candidate = applyDelayAndMapCandidate(row, originMs, getDelay);
-        if (candidate.expectedAtMs >= options.nowMs) {
-          candidates.push(candidate);
-        }
+        dayRows.push(row);
       }
     }
 
@@ -276,10 +398,31 @@ export function getStopDepartures(
         futureFetchLimit,
       );
       for (const row of futureRows) {
-        const candidate = applyDelayAndMapCandidate(row, originMs, getDelay);
-        if (candidate.expectedAtMs >= options.nowMs) {
-          candidates.push(candidate);
+        dayRows.push(row);
+      }
+    }
+
+    if (dayRows.length === 0) {
+      return;
+    }
+
+    const rtTripIds: string[] = [];
+    if (rtSnapshot.hasData) {
+      const seen = new Set<string>();
+      for (const row of dayRows) {
+        if (!seen.has(row.trip_id) && rtSnapshot.hasTripUpdate(row.trip_id)) {
+          seen.add(row.trip_id);
+          rtTripIds.push(row.trip_id);
         }
+      }
+    }
+
+    const tripSchedules = loadTripRtSchedules(db, rtTripIds, originMs, options.nowMs, rtSnapshot);
+
+    for (const row of dayRows) {
+      const candidate = mapCandidateRow(row, originMs, tripSchedules);
+      if (candidate && candidate.expectedAtMs >= options.nowMs) {
+        candidates.push(candidate);
       }
     }
   };
@@ -324,6 +467,7 @@ export function getStopDepartures(
 
 export interface DeparturesRouteOptions {
   getDelay?: GetTripStopDelay;
+  rtProvider?: RtDelayProvider;
 }
 
 export function registerDeparturesRoutes(
@@ -339,6 +483,7 @@ export function registerDeparturesRoutes(
       nowMs: app.clock.now(),
       limit: query.limit,
       getDelay: options.getDelay,
+      rtProvider: options.rtProvider,
     });
   });
 }

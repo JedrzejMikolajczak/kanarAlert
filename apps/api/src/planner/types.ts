@@ -166,6 +166,8 @@ export interface PlannerStopVisit {
   stopSequence: number;
   arrivalAtMs: number;
   departureAtMs: number;
+  scheduledArrivalAtMs: number;
+  scheduledDepartureAtMs: number;
 }
 
 export interface PlannerWalkLeg {
@@ -194,8 +196,14 @@ export interface PlannerRideLeg {
   shapeId: string | null;
   fromStopId: string;
   toStopId: string;
+  fromStopSequence: number;
+  toStopSequence: number;
   departAtMs: number;
   arriveAtMs: number;
+  scheduledDepartAtMs: number;
+  scheduledArriveAtMs: number;
+  delayS: number | null;
+  realtime: boolean;
   stops: PlannerStopVisit[];
 }
 

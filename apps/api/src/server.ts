@@ -32,6 +32,7 @@ const app = buildApp({
   clock,
   db,
   getDelay: config.rtMode === 'off' ? undefined : rtService.getDelay,
+  rtProvider: config.rtMode === 'off' ? undefined : rtService,
 });
 appRef = app;
 

@@ -256,15 +256,29 @@ type PlaceInput =
   | { type: 'stop'; stopGroupId: string }
   | ({ type: 'point'; label: string } & LatLon)
 
+type RideRef = { tripId: string; serviceDate: string;
+                 fromStopSequence: number; toStopSequence: number }
+
 type Leg =
   | { kind: 'walk'; from: string; to: string; departAt: string; arriveAt: string;
       distanceM: number; path: LatLon[] }
   | { kind: 'ride'; line: string; mode: 'tram' | 'bus'; headsign: string; color: string;
       from: string; to: string; departAt: string; arriveAt: string;
-      stops: { name: string; at: string }[]; path: LatLon[] }
+      scheduledDepartAt: string; scheduledArriveAt: string;
+      delayS: number | null; realtime: boolean; ref: RideRef;
+      stops: { name: string; at: string; scheduledAt: string }[]; path: LatLon[] }
 
 type Journey = { id: string; departAt: string; arriveAt: string;
                  durationS: number; transfers: number; walkM: number; legs: Leg[] }
+
+type RefreshedRide = { ref: RideRef; departAt: string; arriveAt: string;
+                       scheduledDepartAt: string; scheduledArriveAt: string;
+                       delayS: number | null; realtime: boolean; canceled: boolean;
+                       stops: { name: string; at: string; scheduledAt: string }[] }
+
+type RefreshedJourney = { id: string; found: boolean;
+                          rides: (RefreshedRide | null)[];
+                          missedTransferIndex: number | null }
 
 type Departure = { line: string; mode: 'tram' | 'bus'; headsign: string;
                    scheduledAt: string; expectedAt: string;
@@ -285,6 +299,7 @@ type Incident = LatLon & { id: string; category: CategoryId; line: string | null
 | `GET /v1/stops/:groupId/departures?limit=20` | publiczny | → `{ stop: StopGroup, departures: Departure[] }` |
 | `GET /v1/lines` | publiczny | → `{ lines: { line, mode, color }[] }` |
 | `POST /v1/plan` | publiczny | `{ from: PlaceInput, to: PlaceInput, departAt? }` → `{ journeys: Journey[] }` (0–5) |
+| `POST /v1/plan/refresh` | publiczny | `{ journeys: { id, rides: RideRef[1..4] }[1..5] }` → `{ journeys: RefreshedJourney[] }` |
 | `POST /v1/report-suggestions` | publiczny | `{ lat, lon }` → `{ stop: StopGroup \| null, lines: { line, headsign }[], suggestedLine: string \| null }` |
 | `GET /v1/incidents?category=&line=` | publiczny, token opcjonalny | → `{ incidents: Incident[] }`, tylko aktywne; `category` może się powtarzać |
 | `GET /v1/incidents/:id` | publiczny, token opcjonalny | → `Incident` |
@@ -821,7 +836,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T29 | Demo jednym poleceniem | T22, T23 | DONE | Gemini / Claude |
 | T30 | Planuj: świeże położenie i godziny | T26 | DONE | Gemini / Claude |
 | T31 | Mapa i Zgłoś: aktualny przystanek | T28 | DONE | Gemini / Claude |
-| T32 | Planer: przewidywane godziny (API) | T13, T25 | TODO | |
+| T32 | Planer: przewidywane godziny (API) | T13, T25 | DONE | Gemini / Claude |
 | T33 | Planer: awarie i objazdy (API) | T32 | TODO | |
 | T34 | Planuj i podróż: godziny na żywo | T33, T35 | TODO | |
 | T35 | Mapa: moja trasa | T30, T31 | DONE | Gemini / Claude |
@@ -1060,3 +1075,9 @@ Zrobione: „Rozpocznij podróż” zapamiętuje połączenie w RAM (moduł `fea
 Sprawdzone: `npm ci && npm run check` (62 pliki, 425 testów); obejrzane 11 zrzutów Gemini z symulatora (w tym z dużą czcionką); tymczasowy skrypt na lokalnym API z pełnym GTFS i seedem: 5 połączeń z `/v1/plan` (bezpośrednie i z przesiadkami) dało odcinki z dojściami pieszymi, znaczniki wsiadania, przesiadek i wysiadania, poprawne zawężenie zgłoszeń i licznik poza trasą, a sztuczne zgłoszenia bez linii na przystankach przejazdów pasowały do trasy; diff przejrzany pod kątem URL, logów i pamięci trwałej. Nie uruchamiałem sam symulatora ani fizycznego telefonu.
 Odstępstwa od planu: brak w zakresie zadania; `npx expo-doctor` wg raportu Gemini 19/20 (rozbieżności wersji patch w istniejących zależnościach, nieruszane; sam nie uruchamiałem).
 Następny agent musi wiedzieć: T34 podmienia połączenie przez `updateActiveJourney` (bez resetu przełącznika i kadru); `useIncidentsData` pobiera zawsze pełną listę i filtruje lokalnie, nie przywracaj osobnych zapytań per filtr; dojść pieszych nie widać na zrzutach Gemini (trasy od przystanku do przystanku), a VoiceOver/TalkBack i pinezki na Androidzie nie były sprawdzane na sprzęcie.
+
+### 2026-12-29 · T32 · Gemini, review: Claude
+Zrobione: `POST /v1/plan` szuka na przewidywanych godzinach (nakładka RT na graf, także przy wyprzedzaniu), nowy `POST /v1/plan/refresh`, wspólna reguła RT dla planera i Odjazdów, nowe pola `Leg`/`RideRef` w kontraktach i sekcji 5; po rundzie 1 odświeżanie nie cofa już godzin miniętych przystanków do rozkładu.
+Sprawdzone: `npm ci && npm run check` → 0 (435/435, już po złączeniu z T35), `realtime.test.ts` (w tym stabilne `id`) i `npm run smoke` → PASS; własna wyrocznia z tabel GTFS na pełnym archiwum demo: 640 zapytań z opóźnieniami, odwołaniami, pominiętymi przystankami i wyprzedzaniem → 0 różnic w czasie przyjazdu, 7179 odcinków z refresh identycznych z planem, Odjazdy 283/283; RT wyłączone vs `main` 320 zapytań → 0 różnic; zapytania na jutro → 0 odcinków na żywo; p95 `executePlan` ok. 21 ms; tryb `live` 2026-12-29 (serwer, `20261227_20261229.zip`): 434/434 kursów z `trip_updates.pb` w archiwum (433 aktywne dziś), 297/297 `found`, Odjazdy 55/55, p95 HTTP ok. 9 ms.
+Odstępstwa od planu: jedna linia w `apps/api/src/server.ts` (przekazanie `rtProvider`), poza polem „Pliki”.
+Następny agent musi wiedzieć: T34: `missedTransferIndex` bierz pod uwagę tylko dla przesiadek jeszcze przed pasażerem. Serwer nie pamięta historii, więc może błędnie wskazać przesiadkę już odbytą: przy 3–4 przejazdach, gdy wcześniejszy kurs skończył trasę i wrócił do rozkładu, albo gdy opóźnienie pojazdu urosło po wysiadce. Po zakończeniu kursu refresh pokazuje rozkład (`realtime: false`), więc nie nadpisuj nim już przebytych odcinków. `stop_sequence = 0` z ujemnym opóźnieniem jest celowo zerowane (pułapka 4).

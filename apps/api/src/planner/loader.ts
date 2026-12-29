@@ -101,8 +101,9 @@ function loadTripsForServiceDay(
     params = [...serviceIds];
   } else if (mode === 'after_midnight') {
     // Kursy z dnia poprzedniego, które mają choć jeden przystanek po północy dnia bieżącego
-    // (czyli arrival_time_s + timeOffsetS >= 0 lub departure_time_s + timeOffsetS >= 0).
-    const minRawTimeS = -timeOffsetS;
+    // lub w ostatniej godzinie dnia poprzedniego (mogą przekroczyć północ przez opóźnienie RT).
+    const PREV_DAY_DELAY_LOOKBACK_S = 3600;
+    const minRawTimeS = Math.max(0, -timeOffsetS - PREV_DAY_DELAY_LOOKBACK_S);
     sql = `
       SELECT
         t.trip_id,

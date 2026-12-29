@@ -7,6 +7,13 @@ import { buildApp } from '../app';
 import { createManualClock } from '../clock';
 import type { AppConfig } from '../config';
 import { openDatabase, runMigrations } from '../db';
+import {
+  buildLiveDelaySnapshot,
+  createRtSnapshotFromLiveSnapshot,
+  decodeTripUpdatesFeed,
+  encodeTripUpdatesFeed,
+  type RtDelayProvider,
+} from '../rt';
 import type { GetTripStopDelay } from './departures';
 import { importGtfsFromZip } from './import';
 import { buildZipFromDir, FICTIONAL_MINI_GTFS_DIR } from './importTestHelpers';
@@ -34,7 +41,9 @@ describe('gtfs departures', () => {
     }
   });
 
-  async function setupMiniGtfsApp(options: { demoNow?: string; getDelay?: GetTripStopDelay } = {}) {
+  async function setupMiniGtfsApp(
+    options: { demoNow?: string; getDelay?: GetTripStopDelay; rtProvider?: RtDelayProvider } = {},
+  ) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanaralert-dep-'));
     const zipPath = path.join(tmpDir, 'mini.zip');
     await buildZipFromDir(FICTIONAL_MINI_GTFS_DIR, zipPath);
@@ -51,6 +60,7 @@ describe('gtfs departures', () => {
       db,
       logger: false,
       getDelay: options.getDelay,
+      rtProvider: options.rtProvider,
     });
 
     cleanups.push(async () => {
@@ -334,5 +344,76 @@ describe('gtfs departures', () => {
 
     expect(bodyWithHook.departures[0]!.scheduledAt).toBe('2026-12-16T08:00:00+01:00');
     expect(bodyWithHook).toEqual(bodyWithoutHook);
+  });
+
+  it('T32: excludes canceled, passed, and skipped departures and does not leak today delays to next day', async () => {
+    const feedTs = 1_797_957_600;
+    const pb = encodeTripUpdatesFeed({
+      timestampS: feedTs,
+      tripUpdates: [
+        // T1_0800 (08:00 na S1, 08:10 na S3): odwołany
+        { tripId: 'T1_0800', scheduleRelationship: 3, stopTimeUpdates: [] },
+        // T1_0820 (08:20 na S1, 08:30 na S3): pojazd jest już na stop_sequence=1 (minął S1!)
+        { tripId: 'T1_0820', stopTimeUpdates: [{ stopSequence: 1, arrivalDelayS: 120 }] },
+        // T4_NIGHT (24:50 na S1 -> 00:50 następnego dnia): opóźniony o +180 s
+        { tripId: 'T4_NIGHT', stopTimeUpdates: [{ stopSequence: 0, arrivalDelayS: 180 }] },
+      ],
+    });
+    const liveSnap = buildLiveDelaySnapshot(decodeTripUpdatesFeed(pb))!;
+    const rtSnap = createRtSnapshotFromLiveSnapshot(liveSnap, 'live:dep-test');
+    const rtProvider: RtDelayProvider = { getSnapshot: () => rtSnap };
+
+    // 07:55: T1_0800 odwołany, T1_0820 już minął S1 -> na S1 pierwszym odjazdem zostaje nocny T4_NIGHT (z rozkładu, bo > 120 min!)
+    const { app, clock, groupByStopId } = await setupMiniGtfsApp({
+      demoNow: '2026-12-16T07:55:00+01:00',
+      rtProvider,
+    });
+
+    const s1Group = groupByStopId('S1');
+    const resMorning = await app.inject({
+      method: 'GET',
+      url: `/v1/stops/${s1Group}/departures?limit=2`,
+    });
+    expect(resMorning.statusCode).toBe(200);
+    const bodyMorning = StopDeparturesResponseSchema.parse(resMorning.json());
+    expect(bodyMorning.departures[0]).toMatchObject({
+      line: '201',
+      scheduledAt: '2026-12-17T00:50:00+01:00',
+      expectedAt: '2026-12-17T00:50:00+01:00',
+      delayS: null,
+      realtime: false,
+    });
+
+    // O 23:55 T4_NIGHT (00:50) rusza za 55 min (<= 120 min -> dostaje +180 s),
+    // a jutrzejsze T1_0800 i T1_0820 (08:00, 08:20) są > 120 min dalej -> NIE dostają odwołania/minięcia z dziś!
+    clock.set(Date.parse('2026-12-16T23:55:00+01:00'));
+    const resLate = await app.inject({
+      method: 'GET',
+      url: `/v1/stops/${s1Group}/departures?limit=3`,
+    });
+    expect(resLate.statusCode).toBe(200);
+    const bodyLate = StopDeparturesResponseSchema.parse(resLate.json());
+    expect(bodyLate.departures).toHaveLength(3);
+    expect(bodyLate.departures[0]).toMatchObject({
+      line: '201',
+      scheduledAt: '2026-12-17T00:50:00+01:00',
+      expectedAt: '2026-12-17T00:53:00+01:00',
+      delayS: 180,
+      realtime: true,
+    });
+    expect(bodyLate.departures[1]).toMatchObject({
+      line: '1',
+      scheduledAt: '2026-12-17T08:00:00+01:00',
+      expectedAt: '2026-12-17T08:00:00+01:00',
+      delayS: null,
+      realtime: false,
+    });
+    expect(bodyLate.departures[2]).toMatchObject({
+      line: '1',
+      scheduledAt: '2026-12-17T08:20:00+01:00',
+      expectedAt: '2026-12-17T08:20:00+01:00',
+      delayS: null,
+      realtime: false,
+    });
   });
 });

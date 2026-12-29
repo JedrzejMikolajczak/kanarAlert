@@ -1,4 +1,5 @@
 import { querySpatialGrid } from './graph';
+import type { OverlaySubPattern, PlannerOverlay } from './overlay';
 import {
   INF_TIME,
   MAX_ACCESS_EGRESS_WALK_M,
@@ -19,6 +20,56 @@ interface ResolvedAccessStop {
   stopIdx: number;
   walkDistanceM: number;
   walkTimeS: number;
+}
+
+interface PatternView {
+  basePatternIdx: number;
+  stopOff: number;
+  sCount: number;
+  canBoardOff: number;
+  canBoard: Uint8Array;
+  canAlight: Uint8Array;
+  timeOff: number;
+  arrTimes: Int32Array;
+  depTimes: Int32Array;
+  sub: OverlaySubPattern | null;
+}
+
+function resolvePatternView(
+  graph: PlannerGraph,
+  overlay: PlannerOverlay | undefined,
+  patternIdx: number,
+  subPatternIdx: number,
+): PatternView {
+  const stopOff = graph.patternStopOffset[patternIdx]!;
+  const sCount = graph.patternStopCount[patternIdx]!;
+  if (subPatternIdx >= 0 && overlay) {
+    const sub = overlay.subPatterns[subPatternIdx]!;
+    return {
+      basePatternIdx: patternIdx,
+      stopOff,
+      sCount,
+      canBoardOff: 0,
+      canBoard: sub.canBoard,
+      canAlight: sub.canAlight,
+      timeOff: 0,
+      arrTimes: sub.arrTimes,
+      depTimes: sub.depTimes,
+      sub,
+    };
+  }
+  return {
+    basePatternIdx: patternIdx,
+    stopOff,
+    sCount,
+    canBoardOff: stopOff,
+    canBoard: graph.patternCanBoard,
+    canAlight: graph.patternCanAlight,
+    timeOff: graph.patternTimeOffset[patternIdx]!,
+    arrTimes: graph.arrTimes,
+    depTimes: graph.depTimes,
+    sub: null,
+  };
 }
 
 function resolveEndpointStops(
@@ -133,15 +184,19 @@ const NEG_INF_TIME = -INF_TIME;
  * Zwraca zbiór Pareto-optymalnych połączeń w kryteriach `(arriveAtMs, transfers)`,
  * gdzie każde połączenie ma najpóźniejszy możliwy czas wyjścia (`>= query.departAtMs`)
  * dla swojego czasu przyjazdu i liczby przesiadek.
- * Wynik jest uporządkowany deterministycznie rosnąco po liczbie przesiadek
- * (i malejąco po czasie przyjazdu).
+ * Gdy podano `overlay`, wyszukuje po przewidywanych czasach z nakładki RT (z zachowaniem FIFO).
  */
-export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJourney[] {
+export function planRoutes(
+  graph: PlannerGraph,
+  query: PlannerQuery,
+  overlay?: PlannerOverlay,
+): PlannerJourney[] {
   const stopCount = graph.stopCount;
   if (stopCount === 0 || graph.patternCount === 0) {
     return [];
   }
 
+  const activeOverlay = overlay && overlay.hasOverrides ? overlay : undefined;
   const maxTransfers = Math.max(0, Math.min(MAX_TRANSFERS, query.maxTransfers ?? MAX_TRANSFERS));
   const maxRounds = maxTransfers + 1;
 
@@ -159,6 +214,7 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
   const tauRide: Int32Array[] = new Array(maxRounds + 1);
   const boardReady: Int32Array[] = new Array(maxRounds + 1);
   const predPattern: Int32Array[] = new Array(maxRounds + 1);
+  const predSubPattern: Int32Array[] = new Array(maxRounds + 1);
   const predLocalTrip: Int32Array[] = new Array(maxRounds + 1);
   const predBoardPos: Int32Array[] = new Array(maxRounds + 1);
   const predAlightPos: Int32Array[] = new Array(maxRounds + 1);
@@ -168,6 +224,7 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
     boardReady[k] = new Int32Array(stopCount).fill(INF_TIME);
     if (k >= 1) {
       predPattern[k] = new Int32Array(stopCount).fill(-1);
+      predSubPattern[k] = new Int32Array(stopCount).fill(-1);
       predLocalTrip[k] = new Int32Array(stopCount).fill(-1);
       predBoardPos[k] = new Int32Array(stopCount).fill(-1);
       predAlightPos[k] = new Int32Array(stopCount).fill(-1);
@@ -239,6 +296,7 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
     const prevBoardReady = boardReady[k - 1]!;
     const curTauRide = tauRide[k]!;
     const curPredPattern = predPattern[k]!;
+    const curPredSubPattern = predSubPattern[k]!;
     const curPredLocalTrip = predLocalTrip[k]!;
     const curPredBoardPos = predBoardPos[k]!;
     const curPredAlightPos = predAlightPos[k]!;
@@ -270,16 +328,23 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
     // 2. Skanowanie wzorców w rundzie k
     const improvedRideStops: number[] = [];
 
-    for (let qi = 0; qi < queuedPatterns.length; qi += 1) {
-      const p = queuedPatterns[qi]!;
-      const startPos = patternMinPos[p]!;
-      patternMinPos[p] = -1;
-
-      const stopOff = patternStopOffset[p]!;
-      const sCount = patternStopCount[p]!;
-      const tCount = patternTripCount[p]!;
-      const timeOff = patternTimeOffset[p]!;
-
+    const scanForward = (
+      p: number,
+      subIdx: number,
+      startPos: number,
+      stopOff: number,
+      sCount: number,
+      tCount: number,
+      timeOff: number,
+      maskOff: number,
+      canBoardArr: Uint8Array,
+      canAlightArr: Uint8Array,
+      arrArr: Int32Array,
+      depArr: Int32Array,
+    ): void => {
+      if (tCount <= 0) {
+        return;
+      }
       let activeTrip = -1;
       let boardPos = -1;
 
@@ -287,12 +352,13 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
         const s = patternStops[stopOff + pos]!;
 
         // Krok A: wysiadanie z aktywnego kursu
-        if (activeTrip !== -1 && patternCanAlight[stopOff + pos] === 1) {
-          const arr = arrTimes[timeOff + activeTrip * sCount + pos]!;
+        if (activeTrip !== -1 && canAlightArr[maskOff + pos] === 1) {
+          const arr = arrArr[timeOff + activeTrip * sCount + pos]!;
           if (arr < bestRide[s]! && arr < bestTargetArrival) {
             curTauRide[s] = arr;
             bestRide[s] = arr;
             curPredPattern[s] = p;
+            curPredSubPattern[s] = subIdx;
             curPredLocalTrip[s] = activeTrip;
             curPredBoardPos[s] = boardPos;
             curPredAlightPos[s] = pos;
@@ -313,23 +379,69 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
         }
 
         // Krok B: wsiadanie na podstawie etykiet z POPRZEDNIEJ rundy (k - 1)
-        if (patternCanBoard[stopOff + pos] === 1) {
+        if (canBoardArr[maskOff + pos] === 1) {
           const ready = prevBoardReady[s]!;
           if (ready < INF_TIME) {
             if (activeTrip === -1) {
-              const found = findEarliestTrip(depTimes, timeOff, sCount, pos, tCount, ready);
+              const found = findEarliestTrip(depArr, timeOff, sCount, pos, tCount, ready);
               if (found !== -1) {
                 activeTrip = found;
                 boardPos = pos;
               }
-            } else if (ready <= depTimes[timeOff + activeTrip * sCount + pos]!) {
-              const earlier = findEarliestTrip(depTimes, timeOff, sCount, pos, activeTrip, ready);
+            } else if (ready <= depArr[timeOff + activeTrip * sCount + pos]!) {
+              const earlier = findEarliestTrip(depArr, timeOff, sCount, pos, activeTrip, ready);
               if (earlier !== -1) {
                 activeTrip = earlier;
                 boardPos = pos;
               }
             }
           }
+        }
+      }
+    };
+
+    for (let qi = 0; qi < queuedPatterns.length; qi += 1) {
+      const p = queuedPatterns[qi]!;
+      const startPos = patternMinPos[p]!;
+      patternMinPos[p] = -1;
+
+      const stopOff = patternStopOffset[p]!;
+      const sCount = patternStopCount[p]!;
+
+      const overrideStart = activeOverlay ? activeOverlay.patternOverrideStart[p]! : -1;
+      if (overrideStart === -1) {
+        scanForward(
+          p,
+          -1,
+          startPos,
+          stopOff,
+          sCount,
+          patternTripCount[p]!,
+          patternTimeOffset[p]!,
+          stopOff,
+          patternCanBoard,
+          patternCanAlight,
+          arrTimes,
+          depTimes,
+        );
+      } else {
+        const overrideEnd = activeOverlay!.patternOverrideEnd[p]!;
+        for (let subIdx = overrideStart; subIdx < overrideEnd; subIdx += 1) {
+          const sub = activeOverlay!.subPatterns[subIdx]!;
+          scanForward(
+            p,
+            subIdx,
+            startPos,
+            stopOff,
+            sCount,
+            sub.tripCount,
+            0,
+            0,
+            sub.canBoard,
+            sub.canAlight,
+            sub.arrTimes,
+            sub.depTimes,
+          );
         }
       }
     }
@@ -416,6 +528,7 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
 
     const latestJourney = findLatestDepartureJourney(
       graph,
+      activeOverlay,
       query,
       k,
       arrS,
@@ -431,12 +544,14 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
       journeys.push(
         reconstructJourney(
           graph,
+          activeOverlay,
           query,
           k,
           targetStop,
           tauRide,
           boardReady0,
           predPattern,
+          predSubPattern,
           predLocalTrip,
           predBoardPos,
           predAlightPos,
@@ -459,6 +574,7 @@ export function planRoutes(graph: PlannerGraph, query: PlannerQuery): PlannerJou
  */
 function findLatestDepartureJourney(
   graph: PlannerGraph,
+  overlay: PlannerOverlay | undefined,
   query: PlannerQuery,
   rounds: number,
   targetArrS: number,
@@ -473,6 +589,7 @@ function findLatestDepartureJourney(
   const alightLimit: Int32Array[] = new Array(rounds + 1);
   const tauBoard: Int32Array[] = new Array(rounds + 1);
   const predPattern: Int32Array[] = new Array(rounds + 1);
+  const predSubPattern: Int32Array[] = new Array(rounds + 1);
   const predLocalTrip: Int32Array[] = new Array(rounds + 1);
   const predBoardPos: Int32Array[] = new Array(rounds + 1);
   const predAlightPos: Int32Array[] = new Array(rounds + 1);
@@ -482,6 +599,7 @@ function findLatestDepartureJourney(
     if (r >= 1) {
       tauBoard[r] = new Int32Array(stopCount).fill(NEG_INF_TIME);
       predPattern[r] = new Int32Array(stopCount).fill(-1);
+      predSubPattern[r] = new Int32Array(stopCount).fill(-1);
       predLocalTrip[r] = new Int32Array(stopCount).fill(-1);
       predBoardPos[r] = new Int32Array(stopCount).fill(-1);
       predAlightPos[r] = new Int32Array(stopCount).fill(-1);
@@ -534,6 +652,7 @@ function findLatestDepartureJourney(
     const prevAlightLimit = alightLimit[r - 1]!;
     const curTauBoard = tauBoard[r]!;
     const curPredPattern = predPattern[r]!;
+    const curPredSubPattern = predSubPattern[r]!;
     const curPredLocalTrip = predLocalTrip[r]!;
     const curPredBoardPos = predBoardPos[r]!;
     const curPredAlightPos = predAlightPos[r]!;
@@ -565,16 +684,23 @@ function findLatestDepartureJourney(
     // 2. Skanowanie wzorców wstecz w rundzie r
     const improvedBoardStops: number[] = [];
 
-    for (let qi = 0; qi < queuedPatterns.length; qi += 1) {
-      const p = queuedPatterns[qi]!;
-      const endPos = patternMaxPos[p]!;
-      patternMaxPos[p] = -1;
-
-      const stopOff = patternStopOffset[p]!;
-      const sCount = patternStopCount[p]!;
-      const tCount = patternTripCount[p]!;
-      const timeOff = patternTimeOffset[p]!;
-
+    const scanBackward = (
+      p: number,
+      subIdx: number,
+      endPos: number,
+      stopOff: number,
+      sCount: number,
+      tCount: number,
+      timeOff: number,
+      maskOff: number,
+      canBoardArr: Uint8Array,
+      canAlightArr: Uint8Array,
+      arrArr: Int32Array,
+      depArr: Int32Array,
+    ): void => {
+      if (tCount <= 0) {
+        return;
+      }
       let activeTrip = -1;
       let alightPos = -1;
 
@@ -582,12 +708,13 @@ function findLatestDepartureJourney(
         const s = patternStops[stopOff + pos]!;
 
         // Krok A: wsiadanie do aktywnego kursu (wyjście z pojazdu w czasie wstecznym)
-        if (activeTrip !== -1 && patternCanBoard[stopOff + pos] === 1) {
-          const dep = depTimes[timeOff + activeTrip * sCount + pos]!;
+        if (activeTrip !== -1 && canBoardArr[maskOff + pos] === 1) {
+          const dep = depArr[timeOff + activeTrip * sCount + pos]!;
           if (dep > bestBoardDep[s]! && dep >= departAtS) {
             curTauBoard[s] = dep;
             bestBoardDep[s] = dep;
             curPredPattern[s] = p;
+            curPredSubPattern[s] = subIdx;
             curPredLocalTrip[s] = activeTrip;
             curPredBoardPos[s] = pos;
             curPredAlightPos[s] = alightPos;
@@ -600,18 +727,18 @@ function findLatestDepartureJourney(
         }
 
         // Krok B: wysiadanie na podstawie limitów z POPRZEDNIEJ rundy wstecznej (r - 1)
-        if (patternCanAlight[stopOff + pos] === 1) {
+        if (canAlightArr[maskOff + pos] === 1) {
           const limit = prevAlightLimit[s]!;
           if (limit > NEG_INF_TIME) {
             if (activeTrip === -1) {
-              const found = findLatestTrip(arrTimes, timeOff, sCount, pos, 0, tCount, limit);
+              const found = findLatestTrip(arrArr, timeOff, sCount, pos, 0, tCount, limit);
               if (found !== -1) {
                 activeTrip = found;
                 alightPos = pos;
               }
-            } else if (limit >= arrTimes[timeOff + activeTrip * sCount + pos]!) {
+            } else if (limit >= arrArr[timeOff + activeTrip * sCount + pos]!) {
               const later = findLatestTrip(
-                arrTimes,
+                arrArr,
                 timeOff,
                 sCount,
                 pos,
@@ -625,6 +752,52 @@ function findLatestDepartureJourney(
               }
             }
           }
+        }
+      }
+    };
+
+    for (let qi = 0; qi < queuedPatterns.length; qi += 1) {
+      const p = queuedPatterns[qi]!;
+      const endPos = patternMaxPos[p]!;
+      patternMaxPos[p] = -1;
+
+      const stopOff = patternStopOffset[p]!;
+      const sCount = patternStopCount[p]!;
+
+      const overrideStart = overlay ? overlay.patternOverrideStart[p]! : -1;
+      if (overrideStart === -1) {
+        scanBackward(
+          p,
+          -1,
+          endPos,
+          stopOff,
+          sCount,
+          patternTripCount[p]!,
+          patternTimeOffset[p]!,
+          stopOff,
+          patternCanBoard,
+          patternCanAlight,
+          arrTimes,
+          depTimes,
+        );
+      } else {
+        const overrideEnd = overlay!.patternOverrideEnd[p]!;
+        for (let subIdx = overrideStart; subIdx < overrideEnd; subIdx += 1) {
+          const sub = overlay!.subPatterns[subIdx]!;
+          scanBackward(
+            p,
+            subIdx,
+            endPos,
+            stopOff,
+            sCount,
+            sub.tripCount,
+            0,
+            0,
+            sub.canBoard,
+            sub.canAlight,
+            sub.arrTimes,
+            sub.depTimes,
+          );
         }
       }
     }
@@ -713,6 +886,7 @@ function findLatestDepartureJourney(
 
   return reconstructReverseJourney(
     graph,
+    overlay,
     query,
     rounds,
     targetArrS,
@@ -721,6 +895,7 @@ function findLatestDepartureJourney(
     bestStartWalkTime,
     tauBoard,
     predPattern,
+    predSubPattern,
     predLocalTrip,
     predBoardPos,
     predAlightPos,
@@ -729,15 +904,123 @@ function findLatestDepartureJourney(
   );
 }
 
+function buildRideLegFromPattern(
+  graph: PlannerGraph,
+  view: PatternView,
+  localTrip: number,
+  bPos: number,
+  aPos: number,
+): PlannerRideLeg {
+  const {
+    originMs,
+    stopIds,
+    stopNames,
+    stopGroupIds,
+    stopLats,
+    stopLons,
+    patternStops,
+    patternTripOffset,
+    patternTripGlobalIdx,
+    patternTimeOffset,
+    arrTimes: baseArrTimes,
+    depTimes: baseDepTimes,
+    stopSequences,
+    tripId,
+    tripServiceDate,
+    tripRouteIdx,
+    tripHeadsign,
+    tripShapeId,
+    routeId,
+    routeShortName,
+    routeMode,
+    routeColor,
+  } = graph;
+
+  const { basePatternIdx, stopOff, sCount, timeOff, arrTimes, depTimes, sub } = view;
+  const tripBase = timeOff + localTrip * sCount;
+  const baseLocalTrip = sub ? sub.baseLocalTripIdxs[localTrip]! : localTrip;
+  const globalTrip = sub
+    ? sub.tripGlobalIdxs[localTrip]!
+    : patternTripGlobalIdx[patternTripOffset[basePatternIdx]! + localTrip]!;
+  const baseTripBase = patternTimeOffset[basePatternIdx]! + baseLocalTrip * sCount;
+  const rIdx = tripRouteIdx[globalTrip]!;
+
+  const visits: PlannerStopVisit[] = [];
+  let anyRealtime = false;
+
+  for (let pos = bPos; pos <= aPos; pos += 1) {
+    if (sub && sub.isSkipped[tripBase + pos] === 1) {
+      continue;
+    }
+    const sIdx = patternStops[stopOff + pos]!;
+    if (sub && sub.isRealtime[tripBase + pos] === 1) {
+      anyRealtime = true;
+    }
+    visits.push({
+      stopId: stopIds[sIdx]!,
+      stopGroupId: stopGroupIds[sIdx]!,
+      stopName: stopNames[sIdx]!,
+      lat: stopLats[sIdx]!,
+      lon: stopLons[sIdx]!,
+      stopSequence: stopSequences[baseTripBase + pos]!,
+      arrivalAtMs: originMs + arrTimes[tripBase + pos]! * 1000,
+      departureAtMs: originMs + depTimes[tripBase + pos]! * 1000,
+      scheduledArrivalAtMs: originMs + baseArrTimes[baseTripBase + pos]! * 1000,
+      scheduledDepartureAtMs: originMs + baseDepTimes[baseTripBase + pos]! * 1000,
+    });
+  }
+
+  const boardStopIdx = patternStops[stopOff + bPos]!;
+  const alightStopIdx = patternStops[stopOff + aPos]!;
+  const rideDepS = depTimes[tripBase + bPos]!;
+  const rideArrS = arrTimes[tripBase + aPos]!;
+  const schedDepS = baseDepTimes[baseTripBase + bPos]!;
+  const schedArrS = baseArrTimes[baseTripBase + aPos]!;
+
+  const boardRealtime = sub ? sub.isRealtime[tripBase + bPos] === 1 : false;
+  const alightRealtime = sub ? sub.isRealtime[tripBase + aPos] === 1 : false;
+  let delayS: number | null = null;
+  if (boardRealtime) {
+    delayS = rideDepS - schedDepS;
+  } else if (alightRealtime) {
+    delayS = rideArrS - schedArrS;
+  } else if (anyRealtime) {
+    delayS = rideDepS - schedDepS;
+  }
+
+  return {
+    kind: 'ride',
+    tripId: tripId[globalTrip]!,
+    serviceDate: tripServiceDate[globalTrip]!,
+    routeId: routeId[rIdx]!,
+    line: routeShortName[rIdx]!,
+    mode: routeMode[rIdx]!,
+    headsign: tripHeadsign[globalTrip]!,
+    color: routeColor[rIdx]!,
+    shapeId: tripShapeId[globalTrip]!,
+    fromStopId: stopIds[boardStopIdx]!,
+    toStopId: stopIds[alightStopIdx]!,
+    fromStopSequence: stopSequences[baseTripBase + bPos]!,
+    toStopSequence: stopSequences[baseTripBase + aPos]!,
+    departAtMs: originMs + rideDepS * 1000,
+    arriveAtMs: originMs + rideArrS * 1000,
+    scheduledDepartAtMs: originMs + schedDepS * 1000,
+    scheduledArriveAtMs: originMs + schedArrS * 1000,
+    delayS,
+    realtime: anyRealtime,
+    stops: visits,
+  };
+}
+
 /**
- * Dla danego przejazdu z rekonstrukcji wstecznej (wzorzec `p`, kurs `localTrip`, wsiadanie `bPos`)
- * wybiera pozycję wysiadania `pos > bPos` (z `canAlight = 1`) osiągającą cel (dla `round === 1`)
- * lub przesiadkę na kolejny przejazd (dla `round > 1`) przy najkrótszym marszu.
+ * Dla danego przejazdu z rekonstrukcji wstecznej wybiera pozycję wysiadania `pos > bPos`
+ * osiągającą cel (dla `round === 1`) lub przesiadkę na kolejny przejazd (dla `round > 1`)
+ * przy najkrótszym marszu.
  */
 function pickBestAlightingPosition(
   graph: PlannerGraph,
+  view: PatternView,
   round: number,
-  patternIdx: number,
   localTrip: number,
   boardPos: number,
   origAlightPos: number,
@@ -746,22 +1029,10 @@ function pickBestAlightingPosition(
   egressWalkDistM: Int32Array,
   egressWalkTimeS: Int32Array,
 ): { alightPos: number; nextStopIdx: number; walkDistM: number; walkTimeS: number } {
-  const {
-    patternStopOffset,
-    patternStopCount,
-    patternStops,
-    patternCanAlight,
-    patternTimeOffset,
-    arrTimes,
-    footpathOffset,
-    footpathTarget,
-    footpathWalkDistM,
-    footpathWalkTimeS,
-  } = graph;
-
-  const stopOff = patternStopOffset[patternIdx]!;
-  const sCount = patternStopCount[patternIdx]!;
-  const tripBase = patternTimeOffset[patternIdx]! + localTrip * sCount;
+  const { patternStops, footpathOffset, footpathTarget, footpathWalkDistM, footpathWalkTimeS } =
+    graph;
+  const { stopOff, sCount, canBoardOff, canAlight, timeOff, arrTimes } = view;
+  const tripBase = timeOff + localTrip * sCount;
 
   let bestPos = origAlightPos;
   let bestNextStop = patternStops[stopOff + origAlightPos]!;
@@ -770,7 +1041,7 @@ function pickBestAlightingPosition(
   let bestWalkTime = Number.POSITIVE_INFINITY;
 
   for (let pos = boardPos + 1; pos < sCount; pos += 1) {
-    if (patternCanAlight[stopOff + pos] !== 1) {
+    if (canAlight[canBoardOff + pos] !== 1) {
       continue;
     }
     const s = patternStops[stopOff + pos]!;
@@ -855,6 +1126,7 @@ function pickBestAlightingPosition(
 
 function reconstructReverseJourney(
   graph: PlannerGraph,
+  overlay: PlannerOverlay | undefined,
   query: PlannerQuery,
   rounds: number,
   targetArrS: number,
@@ -863,38 +1135,14 @@ function reconstructReverseJourney(
   startWalkTimeS: number,
   tauBoard: Int32Array[],
   predPattern: Int32Array[],
+  predSubPattern: Int32Array[],
   predLocalTrip: Int32Array[],
   predBoardPos: Int32Array[],
   predAlightPos: Int32Array[],
   egressWalkDistM: Int32Array,
   egressWalkTimeS: Int32Array,
 ): PlannerJourney {
-  const {
-    originMs,
-    stopIds,
-    stopNames,
-    stopGroupIds,
-    stopLats,
-    stopLons,
-    patternStopOffset,
-    patternStopCount,
-    patternStops,
-    patternTripOffset,
-    patternTripGlobalIdx,
-    patternTimeOffset,
-    arrTimes,
-    depTimes,
-    stopSequences,
-    tripId,
-    tripServiceDate,
-    tripRouteIdx,
-    tripHeadsign,
-    tripShapeId,
-    routeId,
-    routeShortName,
-    routeMode,
-    routeColor,
-  } = graph;
+  const { originMs, stopIds, stopLats, stopLons, patternStops } = graph;
 
   const legs: PlannerLeg[] = [];
   let curStop = startStop;
@@ -919,14 +1167,16 @@ function reconstructReverseJourney(
 
   for (let r = rounds; r >= 1; r -= 1) {
     const p = predPattern[r]![curStop]!;
+    const subIdx = predSubPattern[r]![curStop]!;
     const localTrip = predLocalTrip[r]![curStop]!;
     const bPos = predBoardPos[r]![curStop]!;
     const origAlightPos = predAlightPos[r]![curStop]!;
 
+    const view = resolvePatternView(graph, overlay, p, subIdx);
     const picked = pickBestAlightingPosition(
       graph,
+      view,
       r,
-      p,
       localTrip,
       bPos,
       origAlightPos,
@@ -937,50 +1187,11 @@ function reconstructReverseJourney(
     );
     const aPos = picked.alightPos;
 
-    const stopOff = patternStopOffset[p]!;
-    const sCount = patternStopCount[p]!;
-    const timeOff = patternTimeOffset[p]!;
-    const tripBase = timeOff + localTrip * sCount;
-    const globalTrip = patternTripGlobalIdx[patternTripOffset[p]! + localTrip]!;
-    const rIdx = tripRouteIdx[globalTrip]!;
-
-    const visits: PlannerStopVisit[] = [];
-    for (let pos = bPos; pos <= aPos; pos += 1) {
-      const sIdx = patternStops[stopOff + pos]!;
-      visits.push({
-        stopId: stopIds[sIdx]!,
-        stopGroupId: stopGroupIds[sIdx]!,
-        stopName: stopNames[sIdx]!,
-        lat: stopLats[sIdx]!,
-        lon: stopLons[sIdx]!,
-        stopSequence: stopSequences[tripBase + pos]!,
-        arrivalAtMs: originMs + arrTimes[tripBase + pos]! * 1000,
-        departureAtMs: originMs + depTimes[tripBase + pos]! * 1000,
-      });
-    }
-
-    const boardStopIdx = patternStops[stopOff + bPos]!;
-    const alightStopIdx = patternStops[stopOff + aPos]!;
-    const rideDepS = depTimes[tripBase + bPos]!;
-    const rideArrS = arrTimes[tripBase + aPos]!;
-
-    const rideLeg: PlannerRideLeg = {
-      kind: 'ride',
-      tripId: tripId[globalTrip]!,
-      serviceDate: tripServiceDate[globalTrip]!,
-      routeId: routeId[rIdx]!,
-      line: routeShortName[rIdx]!,
-      mode: routeMode[rIdx]!,
-      headsign: tripHeadsign[globalTrip]!,
-      color: routeColor[rIdx]!,
-      shapeId: tripShapeId[globalTrip]!,
-      fromStopId: stopIds[boardStopIdx]!,
-      toStopId: stopIds[alightStopIdx]!,
-      departAtMs: originMs + rideDepS * 1000,
-      arriveAtMs: originMs + rideArrS * 1000,
-      stops: visits,
-    };
+    const rideLeg = buildRideLegFromPattern(graph, view, localTrip, bPos, aPos);
     legs.push(rideLeg);
+
+    const alightStopIdx = patternStops[view.stopOff + aPos]!;
+    const rideArrMs = rideLeg.arriveAtMs;
 
     if (r > 1) {
       const nextStopIdx = picked.nextStopIdx;
@@ -993,8 +1204,8 @@ function reconstructReverseJourney(
           fromLon: stopLons[alightStopIdx]!,
           toLat: stopLats[nextStopIdx]!,
           toLon: stopLons[nextStopIdx]!,
-          departAtMs: originMs + rideArrS * 1000,
-          arriveAtMs: originMs + (rideArrS + picked.walkTimeS) * 1000,
+          departAtMs: rideArrMs,
+          arriveAtMs: rideArrMs + picked.walkTimeS * 1000,
           distanceM: picked.walkDistM,
           durationS: picked.walkTimeS,
         };
@@ -1010,8 +1221,8 @@ function reconstructReverseJourney(
         fromLon: stopLons[alightStopIdx]!,
         toLat: query.to.lat,
         toLon: query.to.lon,
-        departAtMs: originMs + rideArrS * 1000,
-        arriveAtMs: originMs + (rideArrS + picked.walkTimeS) * 1000,
+        departAtMs: rideArrMs,
+        arriveAtMs: rideArrMs + picked.walkTimeS * 1000,
         distanceM: picked.walkDistM,
         durationS: picked.walkTimeS,
       };
@@ -1040,15 +1251,13 @@ function reconstructReverseJourney(
 }
 
 /**
- * Dla danego przejazdu (wzorzec `p`, kurs `localTrip`, wysiadanie na `aPos`) wybiera
- * taką pozycję wsiadania `pos < aPos` (z `canBoard = 1`, osiągalną z etykiety poprzedniej rundy),
- * która wymaga najkrótszego marszu (dojścia początkowego w rundzie 1 albo przejścia przy przesiadce,
- * 0 dla tego samego słupka). Przy remisie wybiera późniejszą pozycję na trasie.
+ * Dla danego przejazdu z rekonstrukcji w przód wybiera pozycję wsiadania `pos < aPos`
+ * wymagającą najkrótszego marszu.
  */
 function pickBestBoardingPosition(
   graph: PlannerGraph,
+  view: PatternView,
   round: number,
-  patternIdx: number,
   localTrip: number,
   origBoardPos: number,
   alightPos: number,
@@ -1057,22 +1266,10 @@ function pickBestBoardingPosition(
   accessWalkDistM: Int32Array,
   accessWalkTimeS: Int32Array,
 ): { boardPos: number; fromStopIdx: number; walkDistM: number; walkTimeS: number } {
-  const {
-    patternStopOffset,
-    patternStopCount,
-    patternStops,
-    patternCanBoard,
-    patternTimeOffset,
-    depTimes,
-    footpathOffset,
-    footpathTarget,
-    footpathWalkDistM,
-    footpathWalkTimeS,
-  } = graph;
-
-  const stopOff = patternStopOffset[patternIdx]!;
-  const sCount = patternStopCount[patternIdx]!;
-  const tripBase = patternTimeOffset[patternIdx]! + localTrip * sCount;
+  const { patternStops, footpathOffset, footpathTarget, footpathWalkDistM, footpathWalkTimeS } =
+    graph;
+  const { stopOff, sCount, canBoardOff, canBoard, timeOff, depTimes } = view;
+  const tripBase = timeOff + localTrip * sCount;
 
   let bestPos = origBoardPos;
   let bestFromStop = patternStops[stopOff + origBoardPos]!;
@@ -1080,7 +1277,7 @@ function pickBestBoardingPosition(
   let bestWalkTime = Number.POSITIVE_INFINITY;
 
   for (let pos = 0; pos < alightPos; pos += 1) {
-    if (patternCanBoard[stopOff + pos] !== 1) {
+    if (canBoard[canBoardOff + pos] !== 1) {
       continue;
     }
     const s = patternStops[stopOff + pos]!;
@@ -1102,7 +1299,6 @@ function pickBestBoardingPosition(
     } else {
       const prevArrS = prevTauRide![s]!;
       if (prevArrS < INF_TIME && prevArrS + MIN_TRANSFER_TIME_S <= dep) {
-        // Przesiadka na tym samym słupku (0 m marszu); przy remisie wygrywa późniejsze `pos`
         bestPos = pos;
         bestFromStop = s;
         bestWalkDist = 0;
@@ -1110,7 +1306,6 @@ function pickBestBoardingPosition(
         continue;
       }
 
-      // Przesiadka z dojściem pieszym z innego słupka `u` (footpaths są symetryczne)
       let posBestDist = Number.POSITIVE_INFINITY;
       let posBestTime = Number.POSITIVE_INFINITY;
       let posBestFrom = -1;
@@ -1158,12 +1353,14 @@ function pickBestBoardingPosition(
 
 function reconstructJourney(
   graph: PlannerGraph,
+  overlay: PlannerOverlay | undefined,
   query: PlannerQuery,
   rounds: number,
   targetStop: number,
   tauRide: Int32Array[],
   boardReady0: Int32Array,
   predPattern: Int32Array[],
+  predSubPattern: Int32Array[],
   predLocalTrip: Int32Array[],
   predBoardPos: Int32Array[],
   predAlightPos: Int32Array[],
@@ -1172,37 +1369,11 @@ function reconstructJourney(
   egressWalkDistM: Int32Array,
   egressWalkTimeS: Int32Array,
 ): PlannerJourney {
-  const {
-    originMs,
-    stopIds,
-    stopNames,
-    stopGroupIds,
-    stopLats,
-    stopLons,
-    patternStopOffset,
-    patternStopCount,
-    patternStops,
-    patternTripOffset,
-    patternTripGlobalIdx,
-    patternTimeOffset,
-    arrTimes,
-    depTimes,
-    stopSequences,
-    tripId,
-    tripServiceDate,
-    tripRouteIdx,
-    tripHeadsign,
-    tripShapeId,
-    routeId,
-    routeShortName,
-    routeMode,
-    routeColor,
-  } = graph;
+  const { originMs, stopIds, stopLats, stopLons, patternStops } = graph;
 
   const reversedLegs: PlannerLeg[] = [];
   let curStop = targetStop;
 
-  // Opcjonalne dojście końcowe (dla punktu docelowego)
   if (query.to.type === 'point') {
     const egDist = egressWalkDistM[curStop]!;
     const egTime = egressWalkTimeS[curStop]!;
@@ -1227,14 +1398,16 @@ function reconstructJourney(
 
   for (let r = rounds; r >= 1; r -= 1) {
     const p = predPattern[r]![curStop]!;
+    const subIdx = predSubPattern[r]![curStop]!;
     const localTrip = predLocalTrip[r]![curStop]!;
     const origBoardPos = predBoardPos[r]![curStop]!;
     const aPos = predAlightPos[r]![curStop]!;
 
+    const view = resolvePatternView(graph, overlay, p, subIdx);
     const picked = pickBestBoardingPosition(
       graph,
+      view,
       r,
-      p,
       localTrip,
       origBoardPos,
       aPos,
@@ -1245,50 +1418,10 @@ function reconstructJourney(
     );
     const bPos = picked.boardPos;
 
-    const stopOff = patternStopOffset[p]!;
-    const sCount = patternStopCount[p]!;
-    const timeOff = patternTimeOffset[p]!;
-    const tripBase = timeOff + localTrip * sCount;
-    const globalTrip = patternTripGlobalIdx[patternTripOffset[p]! + localTrip]!;
-    const rIdx = tripRouteIdx[globalTrip]!;
-
-    const visits: PlannerStopVisit[] = [];
-    for (let pos = bPos; pos <= aPos; pos += 1) {
-      const sIdx = patternStops[stopOff + pos]!;
-      visits.push({
-        stopId: stopIds[sIdx]!,
-        stopGroupId: stopGroupIds[sIdx]!,
-        stopName: stopNames[sIdx]!,
-        lat: stopLats[sIdx]!,
-        lon: stopLons[sIdx]!,
-        stopSequence: stopSequences[tripBase + pos]!,
-        arrivalAtMs: originMs + arrTimes[tripBase + pos]! * 1000,
-        departureAtMs: originMs + depTimes[tripBase + pos]! * 1000,
-      });
-    }
-
-    const boardStopIdx = patternStops[stopOff + bPos]!;
-    const alightStopIdx = patternStops[stopOff + aPos]!;
-    const rideDepS = depTimes[tripBase + bPos]!;
-    const rideArrS = arrTimes[tripBase + aPos]!;
-
-    const rideLeg: PlannerRideLeg = {
-      kind: 'ride',
-      tripId: tripId[globalTrip]!,
-      serviceDate: tripServiceDate[globalTrip]!,
-      routeId: routeId[rIdx]!,
-      line: routeShortName[rIdx]!,
-      mode: routeMode[rIdx]!,
-      headsign: tripHeadsign[globalTrip]!,
-      color: routeColor[rIdx]!,
-      shapeId: tripShapeId[globalTrip]!,
-      fromStopId: stopIds[boardStopIdx]!,
-      toStopId: stopIds[alightStopIdx]!,
-      departAtMs: originMs + rideDepS * 1000,
-      arriveAtMs: originMs + rideArrS * 1000,
-      stops: visits,
-    };
+    const rideLeg = buildRideLegFromPattern(graph, view, localTrip, bPos, aPos);
     reversedLegs.push(rideLeg);
+
+    const boardStopIdx = patternStops[view.stopOff + bPos]!;
 
     if (r > 1) {
       const fromStopIdx = picked.fromStopIdx;
@@ -1324,8 +1457,8 @@ function reconstructJourney(
           fromLon: query.from.lon,
           toLat: stopLats[boardStopIdx]!,
           toLon: stopLons[boardStopIdx]!,
-          departAtMs: originMs + (rideDepS - accTime) * 1000,
-          arriveAtMs: originMs + rideDepS * 1000,
+          departAtMs: rideLeg.departAtMs - accTime * 1000,
+          arriveAtMs: rideLeg.departAtMs,
           distanceM: accDist,
           durationS: accTime,
         };

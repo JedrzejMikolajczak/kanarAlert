@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import {
   PlanBodySchema,
+  PlanRefreshBodySchema,
   haversine,
   type Journey,
   type LatLon,
   type Leg,
   type PlaceInput,
   type PlanBody,
+  type PlanRefreshResponse,
   type PlanResponse,
   type RideLeg,
   type WalkLeg,
@@ -17,8 +19,18 @@ import { AppError, parseOrThrow } from '../appErrors';
 import { formatWarsawIso } from '../clock';
 import { toWarsawGtfsDate } from '../gtfs/importHelpers';
 import { getStopGroupById } from '../gtfs/stops';
+import {
+  createRtProviderFromGetDelay,
+  EMPTY_RT_SNAPSHOT,
+  OFF_RT_PROVIDER,
+  type GetTripStopDelay,
+  type RtDelayProvider,
+  type RtSnapshot,
+} from '../rt';
 import { loadPlannerGraphFromDb } from './loader';
+import { buildPlannerOverlay, type PlannerOverlay } from './overlay';
 import { planRoutes } from './raptor';
+import { executePlanRefresh } from './refresh';
 import {
   MAX_ACCESS_EGRESS_WALK_M,
   computeWalkMetrics,
@@ -106,6 +118,7 @@ function readGtfsCacheStamp(db: Database.Database): string {
  */
 export class PlannerCache {
   private readonly graphs = new Map<string, PlannerGraph>();
+  private readonly overlays = new Map<string, PlannerOverlay>();
   private readonly inFlight = new Map<string, Promise<PlannerGraph>>();
   private readonly shapes = new Map<string, LatLon[]>();
   private currentStamp: string | null = null;
@@ -127,6 +140,7 @@ export class PlannerCache {
     const stamp = readGtfsCacheStamp(db);
     if (this.currentStamp !== stamp) {
       this.graphs.clear();
+      this.overlays.clear();
       this.inFlight.clear();
       this.shapes.clear();
       this.currentStamp = stamp;
@@ -158,6 +172,7 @@ export class PlannerCache {
           const oldestKey = this.graphs.keys().next().value;
           if (oldestKey !== undefined) {
             this.graphs.delete(oldestKey);
+            this.overlays.delete(oldestKey);
           } else {
             break;
           }
@@ -173,6 +188,53 @@ export class PlannerCache {
       if (this.inFlight.get(serviceDate) === promise) {
         this.inFlight.delete(serviceDate);
       }
+    }
+  }
+
+  /**
+   * Zwraca spójną nakładkę RT dla grafu i snapshotu RT.
+   * Nakładka jest budowana raz na zmianę wersji RT lub przekroczenie dokładnego przedziału
+   * ważności reguły 120 min, a następnie podmieniana w całości.
+   */
+  getOverlay(
+    graph: PlannerGraph,
+    rtSnapshot: RtSnapshot,
+    nowMs: number,
+  ): PlannerOverlay | undefined {
+    if (!rtSnapshot.hasData) {
+      return undefined;
+    }
+    if (rtSnapshot.version !== null) {
+      const cached = this.overlays.get(graph.serviceDate);
+      if (
+        cached &&
+        cached.rtVersion === rtSnapshot.version &&
+        nowMs >= cached.validFromMs &&
+        nowMs < cached.validUntilMs
+      ) {
+        return cached;
+      }
+      const next = buildPlannerOverlay(graph, rtSnapshot, nowMs);
+      this.overlays.set(graph.serviceDate, next);
+      return next;
+    }
+    return buildPlannerOverlay(graph, rtSnapshot, nowMs);
+  }
+
+  /**
+   * Proaktywnie przebudowuje i podmienia nakładki dla załadowanych dni (np. po odświeżeniu `trip_updates.pb` co 30 s).
+   */
+  refreshCachedOverlays(rtSnapshot: RtSnapshot, nowMs: number): void {
+    if (!rtSnapshot.hasData) {
+      this.overlays.clear();
+      return;
+    }
+    if (rtSnapshot.version === null) {
+      return;
+    }
+    for (const [serviceDate, graph] of this.graphs) {
+      const next = buildPlannerOverlay(graph, rtSnapshot, nowMs);
+      this.overlays.set(serviceDate, next);
     }
   }
 
@@ -225,7 +287,9 @@ export function buildJourneyDuplicateKey(journey: PlannerJourney): string {
   const parts: string[] = [];
   for (const leg of journey.legs) {
     if (leg.kind === 'ride') {
-      parts.push(`${leg.tripId}@${leg.serviceDate}:${leg.fromStopId}->${leg.toStopId}`);
+      parts.push(
+        `${leg.tripId}@${leg.serviceDate}:${leg.fromStopSequence}:${leg.fromStopId}->${leg.toStopSequence}:${leg.toStopId}`,
+      );
     }
   }
   return parts.join('|');
@@ -329,6 +393,7 @@ export function collectTransitJourneys(
   from: PlannerEndpoint,
   to: PlannerEndpoint,
   requestedDepartAtMs: number,
+  overlay?: PlannerOverlay,
 ): PlannerJourney[] {
   if (graph.stopCount === 0 || graph.patternCount === 0) {
     return [];
@@ -338,7 +403,7 @@ export function collectTransitJourneys(
   let cursorMs = requestedDepartAtMs;
 
   for (let iter = 0; iter < MAX_SEARCH_ITERATIONS; iter += 1) {
-    const batch = planRoutes(graph, { from, to, departAtMs: cursorMs });
+    const batch = planRoutes(graph, { from, to, departAtMs: cursorMs }, overlay);
     if (batch.length === 0) {
       break;
     }
@@ -746,6 +811,13 @@ function mapWalkLeg(
   };
 }
 
+function formatGtfsDateAsIso(yyyymmdd: string): string {
+  if (yyyymmdd.length === 8 && /^\d{8}$/.test(yyyymmdd)) {
+    return `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;
+  }
+  return yyyymmdd;
+}
+
 function mapRideLeg(leg: PlannerRideLeg, db: Database.Database, cache: PlannerCache): RideLeg {
   const visits: readonly PlannerStopVisit[] = leg.stops;
   const fromName = visits[0]!.stopName;
@@ -757,6 +829,9 @@ function mapRideLeg(leg: PlannerRideLeg, db: Database.Database, cache: PlannerCa
   const stops = visits.map((visit, index) => ({
     name: visit.stopName,
     at: formatWarsawIso(index === 0 ? visit.departureAtMs : visit.arrivalAtMs),
+    scheduledAt: formatWarsawIso(
+      index === 0 ? visit.scheduledDepartureAtMs : visit.scheduledArrivalAtMs,
+    ),
   }));
 
   return {
@@ -769,6 +844,16 @@ function mapRideLeg(leg: PlannerRideLeg, db: Database.Database, cache: PlannerCa
     to: toName,
     departAt: formatWarsawIso(leg.departAtMs),
     arriveAt: formatWarsawIso(leg.arriveAtMs),
+    scheduledDepartAt: formatWarsawIso(leg.scheduledDepartAtMs),
+    scheduledArriveAt: formatWarsawIso(leg.scheduledArriveAtMs),
+    delayS: leg.delayS,
+    realtime: leg.realtime,
+    ref: {
+      tripId: leg.tripId,
+      serviceDate: formatGtfsDateAsIso(leg.serviceDate),
+      fromStopSequence: leg.fromStopSequence,
+      toStopSequence: leg.toStopSequence,
+    },
     stops,
     path,
   };
@@ -782,16 +867,18 @@ function mapPlannerJourneyToApi(
   fromPlace: ResolvedPlace,
   toPlace: ResolvedPlace,
 ): Journey {
+  // ID połączenia budujemy wyłącznie z kursów i przystanków (bez godzin i opóźnień),
+  // dzięki czemu zmiana opóźnienia nie zmienia id połączenia.
   const idParts: string[] = [];
   const legs: Leg[] = journey.legs.map((leg) => {
     if (leg.kind === 'walk') {
       idParts.push(
-        `W|${leg.fromStopId ?? ''}|${leg.toStopId ?? ''}|${leg.fromLat.toFixed(6)},${leg.fromLon.toFixed(6)}|${leg.toLat.toFixed(6)},${leg.toLon.toFixed(6)}|${leg.departAtMs}|${leg.arriveAtMs}`,
+        `W|${leg.fromStopId ?? ''}|${leg.toStopId ?? ''}|${leg.fromLat.toFixed(6)},${leg.fromLon.toFixed(6)}|${leg.toLat.toFixed(6)},${leg.toLon.toFixed(6)}`,
       );
       return mapWalkLeg(leg, graph, fromPlace, toPlace);
     }
     idParts.push(
-      `R|${leg.tripId}|${leg.serviceDate}|${leg.fromStopId}|${leg.toStopId}|${leg.departAtMs}|${leg.arriveAtMs}`,
+      `R|${leg.tripId}|${leg.serviceDate}|${leg.fromStopSequence}|${leg.toStopSequence}|${leg.fromStopId}|${leg.toStopId}`,
     );
     return mapRideLeg(leg, db, cache);
   });
@@ -850,6 +937,7 @@ export async function executePlan(
   cache: PlannerCache,
   body: PlanBody,
   nowMs: number,
+  rtSnapshot: RtSnapshot = EMPTY_RT_SNAPSHOT,
 ): Promise<PlanResponse> {
   const fromPlace = resolvePlace(db, body.from, 'początkowego');
   const toPlace = resolvePlace(db, body.to, 'docelowego');
@@ -892,12 +980,14 @@ export async function executePlan(
 
   const serviceDate = toWarsawGtfsDate(departAtMs);
   const graph = await cache.getGraph(db, serviceDate);
+  const overlay = cache.getOverlay(graph, rtSnapshot, nowMs);
 
   const transitRaw = collectTransitJourneys(
     graph,
     fromPlace.endpoint,
     toPlace.endpoint,
     departAtMs,
+    overlay,
   );
   const maxTransit = walkOnlyJourney ? MAX_JOURNEYS - 1 : MAX_JOURNEYS;
   const selectedTransit = transitRaw.slice(0, maxTransit);
@@ -924,37 +1014,68 @@ export async function executePlan(
   return { journeys: apiJourneys };
 }
 
-const appPlannerCaches = new WeakMap<FastifyInstance, PlannerCache>();
+interface AppPlannerRuntime {
+  cache: PlannerCache;
+  rtProvider: RtDelayProvider;
+}
+
+const appPlannerRuntimes = new WeakMap<FastifyInstance, AppPlannerRuntime>();
 
 export interface RegisterPlannerRoutesOptions {
   cache?: PlannerCache;
+  getDelay?: GetTripStopDelay;
+  rtProvider?: RtDelayProvider;
 }
 
 /**
- * Rejestruje trasę `POST /v1/plan` (publiczną, bez wymagania tokenu).
+ * Rejestruje trasy `POST /v1/plan` oraz `POST /v1/plan/refresh` (publiczne, bez wymagania tokenu).
  */
 export function registerPlannerRoutes(
   app: FastifyInstance,
   options?: RegisterPlannerRoutesOptions,
 ): void {
   const cache = options?.cache ?? new PlannerCache();
-  appPlannerCaches.set(app, cache);
+  const rtProvider: RtDelayProvider =
+    options?.rtProvider ??
+    (options?.getDelay ? createRtProviderFromGetDelay(options.getDelay) : OFF_RT_PROVIDER);
+
+  appPlannerRuntimes.set(app, { cache, rtProvider });
+
+  if (rtProvider.subscribe) {
+    const unsubscribe = rtProvider.subscribe(() => {
+      cache.refreshCachedOverlays(rtProvider.getSnapshot(), app.clock.now());
+    });
+    app.addHook('onClose', async () => {
+      unsubscribe();
+    });
+  }
 
   app.post('/v1/plan', async (request): Promise<PlanResponse> => {
     const body = parseOrThrow(PlanBodySchema, request.body);
-    return executePlan(app.db, cache, body, app.clock.now());
+    const nowMs = app.clock.now();
+    const rtSnapshot = rtProvider.getSnapshot();
+    return executePlan(app.db, cache, body, nowMs, rtSnapshot);
+  });
+
+  app.post('/v1/plan/refresh', async (request): Promise<PlanRefreshResponse> => {
+    const body = parseOrThrow(PlanRefreshBodySchema, request.body);
+    const nowMs = app.clock.now();
+    const rtSnapshot = rtProvider.getSnapshot();
+    return executePlanRefresh(app.db, body, nowMs, rtSnapshot);
   });
 }
 
 /**
- * Rozgrzewa cache grafu planera dla bieżącego dnia rozkładowego z `app.clock.now()`,
- * aby już pierwsze żądanie HTTP po starcie serwera mieściło się znacznie poniżej 1,5 s.
+ * Rozgrzewa cache grafu planera i nakładki RT dla bieżącego dnia rozkładowego z `app.clock.now()`,
+ * aby już pierwsze żądanie HTTP po starcie serwera było natychmiastowe.
  */
 export async function warmupPlanner(app: FastifyInstance): Promise<void> {
-  const cache = appPlannerCaches.get(app);
-  if (!cache) {
+  const runtime = appPlannerRuntimes.get(app);
+  if (!runtime) {
     return;
   }
-  const serviceDate = toWarsawGtfsDate(app.clock.now());
-  await cache.getGraph(app.db, serviceDate);
+  const nowMs = app.clock.now();
+  const serviceDate = toWarsawGtfsDate(nowMs);
+  const graph = await runtime.cache.getGraph(app.db, serviceDate);
+  runtime.cache.getOverlay(graph, runtime.rtProvider.getSnapshot(), nowMs);
 }

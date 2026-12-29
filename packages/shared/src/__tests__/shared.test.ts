@@ -25,10 +25,13 @@ import {
   LoginResponseSchema,
   NearbyStopsResponseSchema,
   PUBLIC_ENDPOINT_MOCKS,
+  PlanRefreshBodySchema,
+  PlanRefreshResponseSchema,
   PlanResponseSchema,
   RegisterBodySchema,
   RegisterResponseSchema,
   ReportSuggestionsResponseSchema,
+  RideRefSchema,
   StopDeparturesQuerySchema,
   StopDeparturesResponseSchema,
   StopsQuerySchema,
@@ -42,11 +45,12 @@ import {
   mockLines,
   mockNearbyStops,
   mockPlan,
+  mockPlanRefresh,
   mockReportSuggestions,
   mockStops,
 } from '../index';
 
-// Wszystkie 11 endpointów publicznych z tabeli w sekcji 5 backlogu.
+// Wszystkie 12 endpointów publicznych z tabeli w sekcji 5 backlogu.
 const EXPECTED_PUBLIC_ENDPOINT_KEYS = [
   'config',
   'stops',
@@ -54,6 +58,7 @@ const EXPECTED_PUBLIC_ENDPOINT_KEYS = [
   'departures',
   'lines',
   'plan',
+  'planRefresh',
   'reportSuggestions',
   'incidents',
   'incidentDetail',
@@ -68,6 +73,7 @@ const MOCK_SCHEMAS: Record<string, z.ZodType> = {
   departures: StopDeparturesResponseSchema,
   lines: LinesResponseSchema,
   plan: PlanResponseSchema,
+  planRefresh: PlanRefreshResponseSchema,
   reportSuggestions: ReportSuggestionsResponseSchema,
   incidents: IncidentsResponseSchema,
   incidentDetail: IncidentResponseSchema,
@@ -119,9 +125,14 @@ describe('PUBLIC_ENDPOINT_MOCKS', () => {
       expect(lineIds.has(mockReportSuggestions.suggestedLine)).toBe(true);
     }
 
-    // Planer: bezpośrednie i z przesiadką
+    // Planer: bezpośrednie i z przesiadką, oraz warianty opóźnione, punktualne na żywo i rozkładowe
     expect(mockPlan.journeys.some((j) => j.transfers === 0)).toBe(true);
     expect(mockPlan.journeys.some((j) => j.transfers >= 1)).toBe(true);
+    const rideLegs = mockPlan.journeys.flatMap((j) => j.legs.filter((l) => l.kind === 'ride'));
+    expect(rideLegs.some((l) => l.realtime && l.delayS !== null && l.delayS > 0)).toBe(true);
+    expect(rideLegs.some((l) => l.realtime && l.delayS === 0)).toBe(true);
+    expect(rideLegs.some((l) => !l.realtime && l.delayS === null)).toBe(true);
+    expect(mockPlanRefresh.journeys.length).toBeGreaterThanOrEqual(2);
 
     // Zgłoszenia: wszystkie kategorie i spójne id przystanków/linii
     const presentCategories = new Set(mockIncidents.incidents.map((i) => i.category));
@@ -257,6 +268,46 @@ describe('contracts and privacy', () => {
     expect(LatLonSchema.safeParse({ lat: -91, lon: 16.9 }).success).toBe(false);
     expect(LatLonSchema.safeParse({ lat: 52.4, lon: 181 }).success).toBe(false);
     expect(LatLonSchema.safeParse({ lat: 52.4, lon: -181 }).success).toBe(false);
+
+    // RideRef i PlanRefreshBody
+    expect(
+      RideRefSchema.safeParse({
+        tripId: 'T1',
+        serviceDate: '2026-12-16',
+        fromStopSequence: 2,
+        toStopSequence: 2,
+      }).success,
+    ).toBe(false);
+    expect(
+      RideRefSchema.safeParse({
+        tripId: 'T1',
+        serviceDate: '20261216',
+        fromStopSequence: 1,
+        toStopSequence: 2,
+      }).success,
+    ).toBe(false);
+    expect(
+      PlanRefreshBodySchema.safeParse({
+        journeys: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      PlanRefreshBodySchema.safeParse({
+        journeys: [
+          {
+            id: 'j1',
+            rides: [
+              {
+                tripId: 'T1',
+                serviceDate: '2026-12-16',
+                fromStopSequence: 0,
+                toStopSequence: 3,
+              },
+            ],
+          },
+        ],
+      }).success,
+    ).toBe(true);
   });
 
   it('validates error codes, HTTP statuses, Polish messages, and REPORT_LIMIT retryAt', () => {

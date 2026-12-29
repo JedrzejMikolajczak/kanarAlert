@@ -1,7 +1,18 @@
 import { createSystemClock, type Clock } from '../clock';
 import { DEFAULT_GTFS_RT_URL } from '../config';
 import { decodeTripUpdatesFeed, type DecodedTripUpdatesFeed } from './protobuf';
-import type { GetTripStopDelay, RtDelayService, RtLogger } from './types';
+import {
+  CANCELED_RT_STATE,
+  EMPTY_RT_SNAPSHOT,
+  PASSED_RT_STATE,
+  SCHEDULED_RT_STATE,
+  SKIPPED_RT_STATE,
+  type GetTripStopDelay,
+  type RtDelayService,
+  type RtLogger,
+  type RtSnapshot,
+  type TripStopRtState,
+} from './types';
 
 export const DEFAULT_REFRESH_INTERVAL_MS = 30_000;
 export const DEFAULT_MAX_AGE_MS = 3 * 60 * 1000; // 3 min
@@ -10,12 +21,23 @@ export const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MiB
 
 export interface NormalizedStopDelayEntry {
   stopSequence: number;
-  delayS: number;
+  delayS: number | null;
+  skipped: boolean;
+}
+
+export interface LiveTripUpdate {
+  canceled: boolean;
+  /**
+   * Najmniejsze `stop_sequence` z przewidywanym opóźnieniem dla kursu.
+   * Przystanki z `stopSequence < minReportedStopSequence` pojazd już minął.
+   */
+  minReportedStopSequence: number | null;
+  entries: NormalizedStopDelayEntry[];
 }
 
 export interface LiveDelaySnapshot {
   timestampMs: number;
-  byTripId: Map<string, NormalizedStopDelayEntry[]>;
+  byTripId: Map<string, LiveTripUpdate>;
 }
 
 /**
@@ -39,40 +61,77 @@ export function buildLiveDelaySnapshot(feed: DecodedTripUpdatesFeed): LiveDelayS
     return null;
   }
 
-  const byTripId = new Map<string, NormalizedStopDelayEntry[]>();
+  const byTripId = new Map<string, LiveTripUpdate>();
 
   for (const tripUpdate of feed.tripUpdates) {
-    const existing = byTripId.get(tripUpdate.tripId);
-    const target = existing ?? [];
-
-    for (const stu of tripUpdate.stopTimeUpdates) {
-      target.push({
-        stopSequence: stu.stopSequence,
-        delayS: normalizeLiveDelay(stu.stopSequence, stu.delayS),
-      });
+    let target = byTripId.get(tripUpdate.tripId);
+    if (!target) {
+      target = {
+        canceled: false,
+        minReportedStopSequence: null,
+        entries: [],
+      };
+      byTripId.set(tripUpdate.tripId, target);
     }
 
-    if (target.length > 0 && !existing) {
-      byTripId.set(tripUpdate.tripId, target);
+    if (tripUpdate.canceled) {
+      target.canceled = true;
+      continue;
+    }
+
+    for (const stu of tripUpdate.stopTimeUpdates) {
+      if (stu.skipped) {
+        target.entries.push({
+          stopSequence: stu.stopSequence,
+          delayS: null,
+          skipped: true,
+        });
+      } else if (stu.delayS !== null) {
+        target.entries.push({
+          stopSequence: stu.stopSequence,
+          delayS: normalizeLiveDelay(stu.stopSequence, stu.delayS),
+          skipped: false,
+        });
+      }
     }
   }
 
   // Sortujemy wpisy rosnąco po `stopSequence` (deduplikując powtórzone stopSequence — wygrywa późniejszy wpis).
-  for (const [tripId, entries] of byTripId) {
-    if (entries.length <= 1) {
+  for (const [tripId, update] of byTripId) {
+    if (update.canceled) {
+      update.entries = [];
+      update.minReportedStopSequence = null;
       continue;
     }
-    entries.sort((a, b) => a.stopSequence - b.stopSequence);
-    const deduped: NormalizedStopDelayEntry[] = [];
-    for (const entry of entries) {
-      const last = deduped[deduped.length - 1];
-      if (last && last.stopSequence === entry.stopSequence) {
-        last.delayS = entry.delayS;
-      } else {
-        deduped.push(entry);
+
+    if (update.entries.length === 0) {
+      byTripId.delete(tripId);
+      continue;
+    }
+
+    if (update.entries.length > 1) {
+      update.entries.sort((a, b) => a.stopSequence - b.stopSequence);
+      const deduped: NormalizedStopDelayEntry[] = [];
+      for (const entry of update.entries) {
+        const last = deduped[deduped.length - 1];
+        if (last && last.stopSequence === entry.stopSequence) {
+          last.delayS = entry.delayS;
+          last.skipped = entry.skipped;
+        } else {
+          deduped.push(entry);
+        }
+      }
+      update.entries = deduped;
+    }
+
+    let minDelaySeq: number | null = null;
+    for (const entry of update.entries) {
+      if (!entry.skipped && entry.delayS !== null) {
+        minDelaySeq = entry.stopSequence;
+        break;
       }
     }
-    byTripId.set(tripId, deduped);
+    update.minReportedStopSequence = minDelaySeq;
   }
 
   return {
@@ -81,8 +140,85 @@ export function buildLiveDelaySnapshot(feed: DecodedTripUpdatesFeed): LiveDelayS
   };
 }
 
+function lookupTripStopStateInLiveUpdate(
+  update: LiveTripUpdate,
+  stopSequence: number,
+): TripStopRtState {
+  if (update.canceled) {
+    return CANCELED_RT_STATE;
+  }
+
+  const entries = update.entries;
+  if (entries.length === 0) {
+    return SCHEDULED_RT_STATE;
+  }
+
+  // Najczęstszy przypadek w ZTM Poznań: 1 wpis na kurs.
+  if (entries.length === 1) {
+    const only = entries[0]!;
+    if (only.skipped) {
+      return stopSequence === only.stopSequence ? SKIPPED_RT_STATE : SCHEDULED_RT_STATE;
+    }
+    if (stopSequence < only.stopSequence) {
+      return PASSED_RT_STATE;
+    }
+    return only.delayS !== null ? { status: 'realtime', delayS: only.delayS } : SCHEDULED_RT_STATE;
+  }
+
+  // Najpierw sprawdź dokładny wpis SKIPPED dla tego przystanku.
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]!;
+    if (entry.stopSequence === stopSequence && entry.skipped) {
+      return SKIPPED_RT_STATE;
+    }
+    if (entry.stopSequence > stopSequence) {
+      break;
+    }
+  }
+
+  if (update.minReportedStopSequence !== null && stopSequence < update.minReportedStopSequence) {
+    return PASSED_RT_STATE;
+  }
+
+  // Ostatni niepominięty wpis z `entry.stopSequence <= stopSequence`.
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i]!;
+    if (entry.stopSequence <= stopSequence && !entry.skipped && entry.delayS !== null) {
+      return { status: 'realtime', delayS: entry.delayS };
+    }
+  }
+
+  return SCHEDULED_RT_STATE;
+}
+
 /**
- * Odczytuje opóźnienie dla `(tripId, stopSequence)` ze snapshotu w pamięci.
+ * Odczytuje pełny stan RT dla `(tripId, stopSequence)` ze snapshotu w pamięci.
+ */
+export function lookupTripStopStateInSnapshot(
+  snapshot: LiveDelaySnapshot | null,
+  tripId: string,
+  stopSequence: number,
+  realNowMs: number,
+  maxAgeMs: number = DEFAULT_MAX_AGE_MS,
+): TripStopRtState {
+  if (!snapshot) {
+    return SCHEDULED_RT_STATE;
+  }
+
+  if (realNowMs - snapshot.timestampMs > maxAgeMs) {
+    return SCHEDULED_RT_STATE;
+  }
+
+  const update = snapshot.byTripId.get(tripId);
+  if (!update) {
+    return SCHEDULED_RT_STATE;
+  }
+
+  return lookupTripStopStateInLiveUpdate(update, stopSequence);
+}
+
+/**
+ * Odczytuje liczbowe opóźnienie dla `(tripId, stopSequence)` ze snapshotu w pamięci.
  * - Dane starsze niż `maxAgeMs` (liczone od `header.timestamp` względem zegara rzeczywistego) zwracają `null`.
  * - Wpis dotyczy przystanku o danym `stop_sequence` i przenosi się na **dalsze**, nigdy na wcześniejsze.
  */
@@ -93,35 +229,40 @@ export function lookupDelayInSnapshot(
   realNowMs: number,
   maxAgeMs: number = DEFAULT_MAX_AGE_MS,
 ): number | null {
-  if (!snapshot) {
-    return null;
-  }
+  const state = lookupTripStopStateInSnapshot(snapshot, tripId, stopSequence, realNowMs, maxAgeMs);
+  return state.status === 'realtime' ? state.delayS : null;
+}
 
-  if (realNowMs - snapshot.timestampMs > maxAgeMs) {
-    return null;
-  }
-
-  const entries = snapshot.byTripId.get(tripId);
-  if (!entries || entries.length === 0) {
-    return null;
-  }
-
-  // Najczęstszy przypadek w ZTM Poznań: 1 wpis na kurs.
-  if (entries.length === 1) {
-    const only = entries[0]!;
-    return stopSequence >= only.stopSequence ? only.delayS : null;
-  }
-
-  // Dla wielu wpisów na kurs bierzemy ostatni wpis z `entry.stopSequence <= stopSequence`.
-  let matched: number | null = null;
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const entry = entries[i]!;
-    if (entry.stopSequence <= stopSequence) {
-      matched = entry.delayS;
-      break;
-    }
-  }
-  return matched;
+/**
+ * Tworzy niemutowalny `RtSnapshot` z `LiveDelaySnapshot` (już po zweryfikowaniu świeżości).
+ */
+export function createRtSnapshotFromLiveSnapshot(
+  snapshot: LiveDelaySnapshot,
+  version: string,
+): RtSnapshot {
+  const hasData = snapshot.byTripId.size > 0;
+  return {
+    version,
+    hasData,
+    hasTripUpdate(tripId: string): boolean {
+      return snapshot.byTripId.has(tripId);
+    },
+    getTripStopState(tripId: string, stopSequence: number): TripStopRtState {
+      const update = snapshot.byTripId.get(tripId);
+      if (!update) {
+        return SCHEDULED_RT_STATE;
+      }
+      return lookupTripStopStateInLiveUpdate(update, stopSequence);
+    },
+    getDelay(tripId: string, stopSequence: number): number | null {
+      const update = snapshot.byTripId.get(tripId);
+      if (!update) {
+        return null;
+      }
+      const state = lookupTripStopStateInLiveUpdate(update, stopSequence);
+      return state.status === 'realtime' ? state.delayS : null;
+    },
+  };
 }
 
 async function readResponseWithLimit(
@@ -199,7 +340,7 @@ export interface LiveDelayService extends RtDelayService {
 
 /**
  * Serwis trybu `live`: pobiera `trip_updates.pb` w tle co 30 s, dekoduje do mapy w pamięci
- * i udostępnia synchroniczne `getDelay(tripId, stopSequence)`.
+ * i udostępnia synchroniczne `getDelay` oraz spójne snapshoty `getSnapshot()`.
  */
 export function createLiveDelayService(options: LiveDelayServiceOptions = {}): LiveDelayService {
   const url = options.url ?? DEFAULT_GTFS_RT_URL;
@@ -212,6 +353,10 @@ export function createLiveDelayService(options: LiveDelayServiceOptions = {}): L
   const logger = options.logger;
 
   let snapshot: LiveDelaySnapshot | null = null;
+  let rtSnapshot: RtSnapshot = EMPTY_RT_SNAPSHOT;
+  let snapshotSeq = 0;
+  const listeners = new Set<() => void>();
+
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;
   let stopped = false;
@@ -241,6 +386,16 @@ export function createLiveDelayService(options: LiveDelayServiceOptions = {}): L
     }
     consecutiveFailures = 0;
     lastErrorKey = null;
+  };
+
+  const notifyListeners = (): void => {
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {
+        // Błąd odbiorcy powiadomienia nie może przerwać pętli odświeżania GTFS-RT.
+      }
+    }
   };
 
   const refreshOnce = async (): Promise<boolean> => {
@@ -280,8 +435,14 @@ export function createLiveDelayService(options: LiveDelayServiceOptions = {}): L
       }
 
       if (!stopped) {
+        snapshotSeq += 1;
         snapshot = nextSnapshot;
+        rtSnapshot = createRtSnapshotFromLiveSnapshot(
+          nextSnapshot,
+          `live:${snapshotSeq}:${nextSnapshot.timestampMs}`,
+        );
         logRecovery();
+        notifyListeners();
       }
       return true;
     } catch (err: unknown) {
@@ -304,8 +465,25 @@ export function createLiveDelayService(options: LiveDelayServiceOptions = {}): L
     }
   };
 
+  const getSnapshot = (): RtSnapshot => {
+    if (!snapshot) {
+      return EMPTY_RT_SNAPSHOT;
+    }
+    if (realClock.now() - snapshot.timestampMs > maxAgeMs) {
+      return EMPTY_RT_SNAPSHOT;
+    }
+    return rtSnapshot;
+  };
+
   const getDelay: GetTripStopDelay = (tripId, stopSequence) => {
     return lookupDelayInSnapshot(snapshot, tripId, stopSequence, realClock.now(), maxAgeMs);
+  };
+
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
   };
 
   const start = (): void => {
@@ -335,6 +513,8 @@ export function createLiveDelayService(options: LiveDelayServiceOptions = {}): L
   return {
     mode: 'live',
     getDelay,
+    getSnapshot,
+    subscribe,
     start,
     stop,
     refreshOnce,

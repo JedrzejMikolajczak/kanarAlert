@@ -28,6 +28,7 @@ import { registerLinesRoutes } from './gtfs/lines';
 import { registerStopsRoutes } from './gtfs/stops';
 import { registerIncidentRoutes } from './incidents';
 import { registerPlannerRoutes } from './planner/route';
+import { createRtProviderFromGetDelay, type RtDelayProvider } from './rt';
 
 export { AppError, parseOrThrow } from './appErrors';
 
@@ -46,6 +47,7 @@ export interface BuildAppOptions {
   logger?: FastifyServerOptions['logger'];
   getGtfsMeta?: (db: Database.Database) => GtfsMeta;
   getDelay?: GetTripStopDelay;
+  rtProvider?: RtDelayProvider;
 }
 
 const LOCAL_ADMIN_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -224,13 +226,22 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     };
   });
 
+  const rtProvider =
+    options.rtProvider ??
+    (options.getDelay ? createRtProviderFromGetDelay(options.getDelay) : undefined);
+  const getDelay: GetTripStopDelay | undefined =
+    options.getDelay ??
+    (rtProvider
+      ? (tripId, stopSequence) => rtProvider.getSnapshot().getDelay(tripId, stopSequence)
+      : undefined);
+
   registerAuthRoutes(app);
   registerStopsRoutes(app);
-  registerDeparturesRoutes(app, { getDelay: options.getDelay });
+  registerDeparturesRoutes(app, { getDelay, rtProvider });
   registerLinesRoutes(app);
-  registerIncidentRoutes(app, { getDelay: options.getDelay });
+  registerIncidentRoutes(app, { getDelay });
   registerAdminRoutes(app);
-  registerPlannerRoutes(app);
+  registerPlannerRoutes(app, { getDelay, rtProvider });
 
   return app;
 }

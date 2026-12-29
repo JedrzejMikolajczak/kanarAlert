@@ -4,7 +4,9 @@ export {
   loadPlannerNetworkFromDb,
   type LoadPlannerNetworkOptions,
 } from './loader';
+export { buildPlannerOverlay, type OverlaySubPattern, type PlannerOverlay } from './overlay';
 export { planRoutes } from './raptor';
+export { executePlanRefresh } from './refresh';
 export {
   DEFAULT_NEXT_DAY_WINDOW_S,
   INF_TIME,

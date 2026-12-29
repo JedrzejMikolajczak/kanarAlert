@@ -73,8 +73,14 @@ function makeFakeTransitJourney(opts: {
         shapeId: null,
         fromStopId,
         toStopId,
+        fromStopSequence: 1,
+        toStopSequence: 2,
         departAtMs: opts.departAtMs,
         arriveAtMs: opts.arriveAtMs,
+        scheduledDepartAtMs: opts.departAtMs,
+        scheduledArriveAtMs: opts.arriveAtMs,
+        delayS: null,
+        realtime: false,
         stops: [
           {
             stopId: fromStopId,
@@ -85,6 +91,8 @@ function makeFakeTransitJourney(opts: {
             stopSequence: 1,
             arrivalAtMs: opts.departAtMs,
             departureAtMs: opts.departAtMs,
+            scheduledArrivalAtMs: opts.departAtMs,
+            scheduledDepartureAtMs: opts.departAtMs,
           },
           {
             stopId: toStopId,
@@ -95,6 +103,8 @@ function makeFakeTransitJourney(opts: {
             stopSequence: 2,
             arrivalAtMs: opts.arriveAtMs,
             departureAtMs: opts.arriveAtMs,
+            scheduledArrivalAtMs: opts.arriveAtMs,
+            scheduledDepartureAtMs: opts.arriveAtMs,
           },
         ],
       },
