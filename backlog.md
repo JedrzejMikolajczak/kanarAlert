@@ -78,7 +78,7 @@ Numery US są takie jak w arkuszu „Product backlog”.
 
 | US | Treść (skrót) | MoSCoW | MVP | W demo | Zadania |
 |---|---|---|---|---|---|
-| 17 | Wyszukanie połączenia A→B | Must | Tak | **Tak** | T03, T05–T08, T15 |
+| 17 | Wyszukanie połączenia A→B | Must | Tak | **Tak**, z opóźnieniami na żywo | T03, T05–T08, T15, T32, T34 |
 | 6 | Zgłoszenie w maks. 2 kliknięciach | Must | Tak | **Tak** | T10, T19 |
 | 7 | Zgłoszenia na mapie z filtrami | Must | Tak | **Tak** | T10, T18 |
 | 9 | Potwierdzanie/odrzucanie, wygasanie | Must | Tak | **Tak** | T11, T18 |
@@ -90,7 +90,7 @@ Numery US są takie jak w arkuszu „Product backlog”.
 | 18 | Odjazdy na żywo | Should | Częściowo | **Częściowo:** rozkład + opóźnienia, jeśli są dane | T06, T13, T16 |
 | 2, 3, 4 | Makiety, architektura, regulamin | Must | – | Zastępstwo: sekcje 4 i 6, robocze teksty | T14, T17 |
 | 19 | Testy, w tym obciążeniowe | Must | – | **Częściowo:** test dymny i lekki test obciążenia | T23 |
-| 11 | Trasa omijająca incydent | Should | Nie | Nie (opcjonalnie samo ostrzeżenie: B1) | – |
+| 11 | Trasa omijająca incydent | Should | Nie | **Częściowo** [DECYZJA człowieka, 2026-12-29]: tylko awarie i objazdy, nigdy kontrole | T33, T34 |
 | 5 | Ulubione | Could | Nie | Nie | – |
 | 8 | Powiadomienia push | Should | Nie | Nie | – |
 | 12, 23 | Zakup biletu | Could / Won't | Nie | Nie | – |
@@ -100,7 +100,7 @@ Numery US są takie jak w arkuszu „Product backlog”.
 
 ### Nie buduj
 - zakupu ani sprzedaży biletów, płatności, żadnej integracji z PEKA,
-- powiadomień push, ulubionych, reputacji użytkowników, tras alternatywnych,
+- powiadomień push, ulubionych, reputacji użytkowników,
 - logowania Google/Apple, resetu hasła, weryfikacji e-maila,
 - wersji webowej dla pasażera (panel moderatora jest webowy, bo to narzędzie wewnętrzne),
 - pociągów, rowerów, hulajnóg, innych miast,
@@ -238,6 +238,13 @@ Kategoria zawsze ma też ikonę i etykietę, bo sam kolor nie wystarcza osobom z
 - **Limit:** 5 zgłoszeń na konto w ciągu 60 min (wycofane też się liczą).
 - **Zablokowane konto:** może czytać, ale nie może zgłaszać ani głosować.
 
+### Opóźnienia i zgłoszenia w planerze [DECYZJA, 2026-12-29]
+- Planer szuka na **przewidywanych** godzinach: rozkład plus opóźnienie kursu. Kurs bez danych na żywo liczy z rozkładu i mówi o tym wprost. Nie obiecujemy dokładności, której dane nie dają.
+- Opóźnienie dotyczy tylko kursu, który jedzie teraz albo rusza w ciągu 120 min, w tym konkretnym dniu kursowania. Planer i Odjazdy stosują tę samą regułę i pokazują te same godziny.
+- Zgłoszenia `breakdown` i `delay_detour` wpływają na wyniki, `ticket_control` **nigdy** (sekcja 3, punkt 4). Pozostałe kategorie też nie.
+- Aktywne zgłoszenie na linii i trasie kursu daje ostrzeżenie przy połączeniu. Gdy potwierdziła je co najmniej jedna osoba więcej, niż je odrzuciła, takie połączenie spada za połączenia bez utrudnień, a w wynikach jest objazd, jeśli istnieje. Połączenia nie ukrywamy.
+- Zgłoszenie nie mówi, ile minut potrwa utrudnienie, więc nie zmyślamy minut: godzina dostaje oznaczenie „może się zmienić”.
+
 ### Typy główne
 ```ts
 type LatLon = { lat: number; lon: number }
@@ -362,7 +369,7 @@ Czasy w bazie: epoch w milisekundach. Tabele GTFS mają przedrostek `gtfs_` i s�
 |---|---|
 | Planuj | pola „Skąd” (domyślnie „Moja lokalizacja”) i „Dokąd”, zamiana miejsc, „Teraz” lub wybrana godzina, lista połączeń |
 | Szczegóły połączenia | odcinki na osi czasu, trasa na mapie, przycisk „Rozpocznij podróż” |
-| Mapa | pinezki zgłoszeń, filtr kategorii i linii, karta szczegółów z „Potwierdzam” / „Już nieaktualne” |
+| Mapa | pinezki zgłoszeń, filtr kategorii i linii, karta szczegółów z „Potwierdzam” / „Już nieaktualne”; w trakcie podróży trasa na mapie i przełącznik „Moja trasa” / „Wszystko” |
 | Odjazdy | najbliższe przystanki, wyszukiwarka, tablica z oznaczeniem „na żywo” lub „rozkład” |
 | Zgłoś (arkusz od dołu) | góra: przystanek i linia (można zmienić); dół: 6 dużych kafelków kategorii |
 | Konto | logowanie, rejestracja, regulamin, prywatność, źródło danych ZTM, wylogowanie |
@@ -705,8 +712,69 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
   - [ ] włączony filtr linii nie jest pokazany dwa razy,
   - [ ] nowa logika ma testy.
 
+#### T32 – Planer: przewidywane godziny (API)
+- **Zależy od:** T13, T25
+- **Pliki:** `apps/api/src/{planner,rt}/**`, `apps/api/src/gtfs/departures*`, `apps/api/src/app.ts`, `packages/shared/src/{contracts,mocks}*`, dane testowe w `apps/mobile`, które przestaną się kompilować
+- **Zrób:** `POST /v1/plan` szuka połączeń na przewidywanych godzinach (sekcja 5, „Opóźnienia i zgłoszenia w planerze”), a nie dolicza opóźnienia do gotowego wyniku. Odcinek przejazdu dostaje godziny rozkładowe, opóźnienie, informację, czy są dane na żywo, i odnośnik do kursu. Nowy `POST /v1/plan/refresh` przyjmuje do 5 połączeń jako listy odnośników do kursów i zwraca ich aktualne godziny oraz pierwszą przesiadkę, na którą już się nie zdąży.
+- **Gotowe, gdy:**
+  - [ ] planer proponuje spóźniony kurs, który rozkładowo już odjechał, a jeszcze nie dojechał na przystanek, i nie proponuje kursu, który już ten przystanek minął lub został odwołany,
+  - [ ] przesiadka, na którą przez opóźnienie nie da się zdążyć, nie jest proponowana, a przesiadka możliwa dzięki opóźnieniu jest,
+  - [ ] niezależne przeszukanie na pełnym GTFS z opóźnieniami (min. 500 zapytań) nie znajduje lepszego wyniku niż planer, także gdy kursy tej samej linii się wyprzedzają,
+  - [ ] zapytanie na jutro nie używa dzisiejszych opóźnień, a przy `RT_MODE=off` wyniki są takie jak przed zmianą,
+  - [ ] ten sam kurs ma w Odjazdach i w planerze te same godziny,
+  - [ ] `id` połączenia nie zmienia się, gdy zmieni się opóźnienie,
+  - [ ] zmiana opóźnień co 30 s nie blokuje API, a p95 zapytania pozostaje poniżej 300 ms,
+  - [ ] sprawdzone też w trybie `live` na prawdziwym `trip_updates.pb` i archiwum z tego samego dnia, a liczba dopasowanych kursów jest w dzienniku.
+
+#### T33 – Planer: awarie i objazdy ze zgłoszeń (API)
+- **Zależy od:** T32
+- **Pliki:** `apps/api/src/planner/**`, `apps/api/src/incidents/service*`, `apps/api/src/app.ts`, `packages/shared/src/{contracts,mocks}*`, dane testowe w `apps/mobile`, które przestaną się kompilować
+- **Zrób:** połączenia z `/v1/plan` i `/v1/plan/refresh` mają listę utrudnień ze zgłoszeń, a potwierdzone utrudnienie zmienia wyniki według reguł z sekcji 5.
+- **Gotowe, gdy:**
+  - [ ] test dowodzi, że `ticket_control` nie zmienia niczego w odpowiedzi planera: ani wyników, ani kolejności, ani utrudnień,
+  - [ ] niepotwierdzona awaria daje samo ostrzeżenie, a potwierdzona przesuwa połączenie za te bez utrudnień i dokłada objazd, jeśli istnieje,
+  - [ ] zgłoszenie na innej linii, na części trasy, której kurs do wysiadania nie przejeżdża, wygasłe, odrzucone, usunięte lub wycofane nie ma wpływu,
+  - [ ] nowe zgłoszenie działa od następnego zapytania, bez restartu,
+  - [ ] odpowiedź nie ujawnia autora zgłoszenia, a p95 zapytania pozostaje poniżej 300 ms.
+
+#### T35 – Mapa: moja trasa
+- **Zależy od:** T30, T31
+- **Pliki:** `apps/mobile/src/features/{journey,incidents,ticket}/**`, `apps/mobile/src/features/planner/{JourneyDetailsScreenView,JourneyStartSection,JourneyMap,lineStyle,mapRegion}*`, `packages/shared/src/texts.ts`
+- **Zrób:** „Rozpocznij podróż” zapamiętuje połączenie i otwiera Mapę z narysowaną trasą. Domyślnie widać tylko zgłoszenia z mojej trasy, a przełącznik „Moja trasa” / „Wszystko” pokazuje całą resztę.
+- **Gotowe, gdy:**
+  - [ ] na zakładce Mapa widać przebieg wszystkich odcinków w kolorach linii, dojścia piesze, miejsca wsiadania, przesiadek i wysiadania,
+  - [ ] „Moja trasa” pokazuje zgłoszenia na liniach, którymi jadę, oraz zgłoszenia bez linii na przystankach mojej trasy, i mówi, ile zgłoszeń jest poza nią,
+  - [ ] „Wszystko” pokazuje wszystkie zgłoszenia, a trasa zostaje; przełączenie działa od razu, także w widoku listy i bez sieci,
+  - [ ] mapa dopasowuje się do trasy raz po rozpoczęciu i nie przesuwa się sama przy odświeżaniu,
+  - [ ] widać cel, godzinę przyjazdu i „Zakończ”; po zakończeniu Mapa wygląda jak wcześniej, a zapomniana podróż kończy się sama,
+  - [ ] przypomnienie o bilecie nadal pojawia się po rozpoczęciu podróży i przy kontrolach (sekcja 3, punkt 1),
+  - [ ] trasa nie trafia do URL, logów ani pamięci trwałej,
+  - [ ] kontrast AA, pola min. 48 px, układ działa z dużą czcionką, zrzuty z symulatora obejrzał reviewer.
+
+#### T34 – Planuj i podróż: godziny na żywo
+- **Zależy od:** T33, T35
+- **Pliki:** `apps/mobile/src/features/{planner,journey}/**`, `apps/mobile/src/features/incidents/MapScreenView.tsx`, `apps/mobile/src/api/**`, `packages/shared/src/texts.ts`
+- **Zrób:** lista połączeń, szczegóły i trwająca podróż pokazują przewidywane godziny, różnicę względem rozkładu i utrudnienia. Godziny odświeżają się same.
+- **Gotowe, gdy:**
+  - [ ] największa jest godzina przewidywana, a opóźnienie i godzina rozkładowa są obok; oznaczenia „na żywo”, „demo” i „rozkład” jak w Odjazdach,
+  - [ ] połączenie, w którym część przejazdu jest tylko z rozkładu, nie udaje danych na żywo,
+  - [ ] godziny odświeżają się co 30 s na widocznym ekranie, w miejscu: kolejność połączeń nie zmienia się pod palcem,
+  - [ ] gdy przez opóźnienie nie zdąży się na przesiadkę, aplikacja mówi to wprost i jednym dotknięciem szuka nowego połączenia,
+  - [ ] ostrzeżenie mówi, co i gdzie zgłoszono na linii, a teksty są neutralne (sekcja 3),
+  - [ ] brak sieci zostawia ostatnie godziny z informacją, z kiedy są,
+  - [ ] nowa logika ma testy z zegarem podawanym z zewnątrz, zrzuty z symulatora obejrzał reviewer.
+
+#### T36 – Domknięcie: smoke, scenariusz i README
+- **Zależy od:** T34
+- **Pliki:** `scripts/smoke*`, `README.md`, sekcja 7 tego pliku, `apps/api/src/db/seed*`
+- **Zrób:** smoke, scenariusz demo i README obejmują opóźnienia w planerze, utrudnienia i trasę na Mapie. W danych startowych jest potwierdzona awaria, na której widać objazd, i nie psuje ona kroków 1–2.
+- **Gotowe, gdy:**
+  - [ ] smoke przechodzi dwa razy z rzędu i sprawdza opóźnione połączenie, `/v1/plan/refresh` oraz objazd potwierdzonej awarii,
+  - [ ] sekcja 7 i README mówią to samo, a ograniczenia opisują, skąd biorą się godziny i kiedy mogą być niedokładne,
+  - [ ] całość przeszła w symulatorze na `npm run demo`.
+
 #### T24 – Próba generalna i README
-- **Zależy od:** T15, T16, T19, T20, T21, T23, T25, T26, T27, T28, T29, T30, T31
+- **Zależy od:** T15, T16, T19, T20, T21, T23, T25, T26, T27, T28, T29, T30, T31, T36
 - **Pliki:** `README.md`, poprawki błędów w dowolnym miejscu
 - **Zrób:** README: instalacja od zera, uruchomienie, adres IP i hotspot, konta, scenariusz, typowe problemy, znane ograniczenia. Przejście scenariusza na prawdziwych urządzeniach.
 - **Gotowe, gdy:**
@@ -745,7 +813,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T21 | Panel moderatora | T02 | DONE | Gemini / Claude |
 | T22 | Seed i reset | T08, T12, T13 | DONE | Gemini / Claude |
 | T23 | Smoke i obciążenie | T22 | DONE | Gemini / Claude |
-| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28, T29, T30, T31 | BLOCKED | Gemini / Claude |
+| T24 | Próba generalna | T15, T16, T19, T20, T21, T23, T25, T26, T27, T28, T29, T30, T31, T36 | BLOCKED | Gemini / Claude |
 | T25 | Planer: najpóźniejsze wyjście | T08 | DONE | Gemini / Claude |
 | T26 | Wygląd: podstawy, Planuj, Odjazdy | T15, T16, T19, T20 | DONE | Gemini / Claude |
 | T27 | Wygląd: panel moderatora | T21 | DONE | Gemini / Claude |
@@ -753,6 +821,11 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T29 | Demo jednym poleceniem | T22, T23 | DONE | Gemini / Claude |
 | T30 | Planuj: świeże położenie i godziny | T26 | DONE | Gemini / Claude |
 | T31 | Mapa i Zgłoś: aktualny przystanek | T28 | DONE | Gemini / Claude |
+| T32 | Planer: przewidywane godziny (API) | T13, T25 | TODO | |
+| T33 | Planer: awarie i objazdy (API) | T32 | TODO | |
+| T34 | Planuj i podróż: godziny na żywo | T33, T35 | TODO | |
+| T35 | Mapa: moja trasa | T30, T31 | TODO | |
+| T36 | Domknięcie: smoke, scenariusz, README | T34 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
@@ -762,8 +835,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 
 ## 10. Po demo (nie rób bez polecenia człowieka)
 
-- **B1** – ostrzeżenie przy połączeniu: „Na linii 5 zgłoszono awarię” (tylko `breakdown` i `delay_detour`), bez zmiany trasy. Najtańszy krok w stronę US 11.
-- US 11 trasy omijające awarie i objazdy · US 8 push · US 10 reputacja · US 5 ulubione · logowanie Google/Apple (reszta US 15)
+- US 8 push · US 10 reputacja · US 5 ulubione · logowanie Google/Apple (reszta US 15)
 - Przed pilotażem: usuwanie konta, reset hasła, weryfikacja e-maila, HTTPS i hosting, automatyczny wybór archiwum GTFS, konsultacja prawna, pełne testy obciążeniowe.
 
 ---
