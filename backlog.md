@@ -92,7 +92,7 @@ Numery US są takie jak w arkuszu „Product backlog”.
 | 19 | Testy, w tym obciążeniowe | Must | – | **Częściowo:** test dymny i lekki test obciążenia | T23 |
 | 11 | Trasa omijająca incydent | Should | Nie | **Częściowo** [DECYZJA człowieka, 2026-12-29]: tylko awarie i objazdy, nigdy kontrole | T33, T34 |
 | 5 | Ulubione | Could | Nie | Nie | – |
-| 8 | Powiadomienia push | Should | Nie | Nie | – |
+| 8 | Powiadomienia push | Should | Nie | **Częściowo** [DECYZJA człowieka, 2027-01-01]: tylko lokalne przypomnienia o wyjściu, bez push | T38, T39 |
 | 12, 23 | Zakup biletu | Could / Won't | Nie | Nie | – |
 | 22 | Statystyki dla miasta | Won't | Nie | Nie | – |
 | 1 | Specyfikacja, analiza konkurencji | Must | – | Zrobione przez zespół | – |
@@ -100,7 +100,7 @@ Numery US są takie jak w arkuszu „Product backlog”.
 
 ### Nie buduj
 - zakupu ani sprzedaży biletów, płatności, żadnej integracji z PEKA,
-- powiadomień push, ulubionych, reputacji użytkowników,
+- powiadomień push (lokalne przypomnienia z T38 to nie push), ulubionych, reputacji użytkowników,
 - logowania Google/Apple, resetu hasła, weryfikacji e-maila,
 - wersji webowej dla pasażera (panel moderatora jest webowy, bo to narzędzie wewnętrzne),
 - pociągów, rowerów, hulajnóg, innych miast,
@@ -212,6 +212,9 @@ Archiwa GTFS ZTM są ważne tylko kilka dni (przykłady z 22.12.2026: `20261215_
 
 ### Tryb live [DECYZJA człowieka, 2026-12-29]
 `npm run demo -- --live` uruchamia aplikację na prawdziwych danych: dzisiejszy rozkład ze strony ZTM, `trip_updates.pb`, zegar systemowy i prawdziwe położenie telefonu (`DEMO_MODE=0`, `RT_MODE=live`). Ma osobną bazę `data/live.sqlite`, więc niczego nie zmienia w demo. Nie zawiera zmyślonych zgłoszeń: są tylko te, które dodali ludzie. Domyślny `npm run demo` i scenariusz z sekcji 7 zostają bez zmian i działają bez internetu.
+
+### Przypomnienia o wyjściu [DECYZJA człowieka, 2027-01-01]
+Po „Rozpocznij podróż” telefon sam planuje powiadomienia widoczne na ekranie blokady: kiedy wyjść, kiedy odjeżdża pierwszy pojazd i jakie ma opóźnienie. Działają w Expo Go (`expo-notifications`, tylko lokalne). Nic nie trafia na serwer. Treść zawiera wyłącznie linię, przystanek i godziny, a zakończenie podróży kasuje wszystkie przypomnienia. To jedyny wyjątek od zasady, że trasa żyje tylko w pamięci RAM. Przy zablokowanym telefonie aplikacja nie pobiera nowych opóźnień, więc powiadomienie mówi, z której godziny są dane.
 
 ---
 
@@ -802,13 +805,48 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
   - [ ] `npm run demo` bez `--live` działa jak dotąd: ta sama baza, zegar, zgłoszenia i brak zapytań do internetu, także po wcześniejszym użyciu `--live`,
   - [ ] testy nie łączą się z internetem.
 
-#### T36 – Domknięcie: smoke, scenariusz i README
-- **Zależy od:** T34, T37
-- **Pliki:** `scripts/smoke*`, `README.md`, sekcja 7 tego pliku, `apps/api/src/db/seed*`
-- **Zrób:** smoke, scenariusz demo i README obejmują opóźnienia w planerze, utrudnienia i trasę na Mapie. README opisuje też tryb live i jego ograniczenia. W danych startowych jest potwierdzona awaria, na której widać objazd, i nie psuje ona kroków 1–2.
+#### T38 – Przypomnienia o wyjściu: logika i powiadomienia
+- **Zależy od:** T35
+- **Pliki:** `apps/mobile/src/features/reminders/**`, `apps/mobile/app.json`, `apps/mobile/package.json`, `package-lock.json`
+- **Zrób:** samodzielny moduł, który z rozpoczętego połączenia wylicza, kiedy trzeba wyjść i kiedy odjeżdża pierwszy pojazd, oraz planuje, podmienia i kasuje lokalne powiadomienia. Bez podłączania do ekranów (robi to T39).
+- **Gotowe, gdy:**
+  - [ ] czysta funkcja zwraca listę przypomnień: od razu po starcie („Wyjdź o 15:37 · 13 o 15:42, Politechnika”), 5 min przed wyjściem, w chwili wyjścia z zapasem 2 min i 2 min przed odjazdem; chwile, które minęły, są pomijane, a bliskie sobie łączone,
+  - [ ] czas wyjścia uwzględnia dojście piesze z połączenia, a gdy go nie ma, podany z zewnątrz czas dojścia na przystanek,
+  - [ ] godziny są przewidywane, a opóźnienie („+4 min”) i godzina danych są w treści; dane z samego rozkładu nie udają danych na żywo,
+  - [ ] zmiana godziny o co najmniej minutę podmienia zaplanowane przypomnienia bez duplikatów; opóźnienie lub odwołany kurs daje jedno powiadomienie, a nie serię,
+  - [ ] działa z zegarem demo: powiadomienie przychodzi po właściwym czasie rzeczywistym,
+  - [ ] brak zgody lub błąd systemu nie psuje aplikacji; o zgodę moduł pyta dopiero na wywołanie,
+  - [ ] zakończenie podróży kasuje zaplanowane i widoczne przypomnienia, także te, które zostały po zamknięciu aplikacji,
+  - [ ] testy z zegarem z zewnątrz i atrapą powiadomień; aplikacja nadal działa w Expo Go.
+
+#### T39 – Podróż: kiedy wyjść i przypomnienia
+- **Zależy od:** T34, T38
+- **Pliki:** `apps/mobile/src/features/{journey,reminders,planner}/**`, `apps/mobile/src/features/incidents/MapScreenView.tsx`, `packages/shared/src/texts.ts`
+- **Zrób:** „Rozpocznij podróż” włącza przypomnienia z T38, a pasek podróży pokazuje to samo odliczanie: „Wyjdź za 6 min”, potem „13 za 4 min”, razem z opóźnieniem.
+- **Gotowe, gdy:**
+  - [ ] po rozpoczęciu podróży na ekranie blokady widać, o której wyjść i o której odjeżdża pierwszy pojazd (**potwierdza człowiek na telefonie**),
+  - [ ] pytanie o zgodę pojawia się po „Rozpocznij podróż” z jednym zdaniem wyjaśnienia; odmowa niczego nie blokuje i nie powoduje kolejnych pytań,
+  - [ ] gdy połączenie zaczyna się na przystanku, a położenie jest znane, czas wyjścia liczy dojście z miejsca, w którym jestem; położenie nie opuszcza telefonu,
+  - [ ] każde odświeżenie godzin aktualizuje pasek i przypomnienia, a nowe opóźnienie, odwołany kurs lub stracona przesiadka są widoczne od razu,
+  - [ ] „Zakończ”, samoczynny koniec i rozpoczęcie innej podróży kasują stare przypomnienia,
+  - [ ] przypomnienia można wyłączyć jednym dotknięciem w trakcie podróży,
+  - [ ] teksty neutralne (sekcja 3), pola min. 48 px, duża czcionka działa, zrzuty z symulatora obejrzał reviewer.
+
+#### T40 – Dane startowe i smoke: opóźnienia i objazd
+- **Zależy od:** T33, T37
+- **Pliki:** `scripts/smoke*`, `apps/api/src/db/seed*`
+- **Zrób:** smoke obejmuje opóźnienia w planerze i utrudnienia. W danych startowych jest potwierdzona awaria, na której widać objazd, i nie psuje ona kroków 1–2.
 - **Gotowe, gdy:**
   - [ ] smoke przechodzi dwa razy z rzędu i sprawdza opóźnione połączenie, `/v1/plan/refresh` oraz objazd potwierdzonej awarii,
-  - [ ] sekcja 7 i README mówią to samo, a ograniczenia opisują, skąd biorą się godziny i kiedy mogą być niedokładne,
+  - [ ] smoke sprawdza, że zgłoszenie kontroli nie zmienia wyniku planera,
+  - [ ] kroki 1–10 z sekcji 7 nadal działają na danych startowych.
+
+#### T36 – Domknięcie: scenariusz i README
+- **Zależy od:** T34, T37, T39, T40
+- **Pliki:** `README.md`, sekcja 7 tego pliku, `scripts/smoke*` (tylko numeracja i nazwy kroków)
+- **Zrób:** scenariusz demo i README obejmują opóźnienia w planerze, utrudnienia, trasę na Mapie i przypomnienia o wyjściu. README opisuje też tryb live i jego ograniczenia.
+- **Gotowe, gdy:**
+  - [ ] sekcja 7, README i smoke mówią to samo, a ograniczenia opisują, skąd biorą się godziny, kiedy mogą być niedokładne i czego przypomnienia nie pokażą przy zablokowanym telefonie,
   - [ ] całość przeszła w symulatorze na `npm run demo`.
 
 #### T24 – Próba generalna i README
@@ -863,8 +901,11 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T33 | Planer: awarie i objazdy (API) | T32 | DONE | Gemini / Claude |
 | T34 | Planuj i podróż: godziny na żywo | T33, T35 | TODO | |
 | T35 | Mapa: moja trasa | T30, T31 | DONE | Gemini / Claude |
-| T36 | Domknięcie: smoke, scenariusz, README | T34, T37 | TODO | |
+| T36 | Domknięcie: scenariusz, README | T34, T37, T39, T40 | TODO | |
 | T37 | Tryb live na prawdziwych danych ZTM | T29, T33 | DONE | Gemini / Claude |
+| T38 | Przypomnienia o wyjściu: logika i powiadomienia | T35 | TODO | |
+| T39 | Podróż: kiedy wyjść i przypomnienia | T34, T38 | TODO | |
+| T40 | Dane startowe i smoke: opóźnienia i objazd | T33, T37 | TODO | |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
@@ -874,6 +915,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 
 ## 10. Po demo (nie rób bez polecenia człowieka)
 
+- Licznik na żywo na ekranie blokady (Live Activity) i opóźnienia przy zablokowanym telefonie: wymagają własnej kompilacji aplikacji zamiast Expo Go oraz push.
 - US 8 push · US 10 reputacja · US 5 ulubione · logowanie Google/Apple (reszta US 15)
 - Przed pilotażem: usuwanie konta, reset hasła, weryfikacja e-maila, HTTPS i hosting, automatyczny wybór archiwum GTFS, konsultacja prawna, pełne testy obciążeniowe.
 
