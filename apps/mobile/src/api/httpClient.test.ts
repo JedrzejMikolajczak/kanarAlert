@@ -324,6 +324,43 @@ describe('createHttpApiClient', () => {
     ).toBeUndefined();
   });
 
+  it('wysyła POST /v1/plan/refresh i waliduje odpowiedź schematem Zod', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse(PUBLIC_ENDPOINT_MOCKS.planRefresh),
+    );
+    const client = createHttpApiClient({
+      baseUrl: 'http://192.168.1.10:3000',
+      fetchImpl: fetchMock,
+    });
+
+    const body = {
+      journeys: [
+        {
+          id: 'journey-direct-16',
+          rides: [
+            {
+              tripId: 'mock-trip-16-1535',
+              serviceDate: '2026-12-16',
+              fromStopSequence: 1,
+              toStopSequence: 4,
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = await client.refreshPlan(body);
+
+    expect(result).toEqual(PUBLIC_ENDPOINT_MOCKS.planRefresh);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://192.168.1.10:3000/v1/plan/refresh',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    );
+  });
+
   it('nie wysyła tokenu i nie wywołuje onUnauthorized przy BAD_CREDENTIALS na /v1/auth/login', async () => {
     const onUnauthorized = vi.fn();
     const fetchMock = vi.fn<typeof fetch>(async () =>

@@ -150,6 +150,47 @@ export function buildWarsawIso(
   return `${year}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:00${offsetStr}`;
 }
 
+/**
+ * Formatuje znacznik czasu UTC (ms) jako ISO 8601 w strefie Europe/Warsaw z offsetem i sekundami.
+ */
+export function formatWarsawIsoFromMs(ms: number): string {
+  const parts = getWarsawParts(ms);
+  const offsetStr = formatOffset(getWarsawOffsetMinutesAtUtcMs(ms));
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}${offsetStr}`;
+}
+
+/**
+ * Zwraca różnicę w minutach między dwoma znacznikami czasu liczoną z wyświetlanych minut
+ * (`Math.floor(ms / 60_000)`), dzięki czemu odejmowanie widocznych na ekranie godzin HH:MM
+ * zawsze się zgadza (także przy sekundach :29/:30/:59 i przejściu przez północ).
+ */
+export function computeDisplayedMinuteDiff(
+  laterIsoOrMs: string | number,
+  earlierIsoOrMs: string | number,
+): number | null {
+  const laterMs = parseIsoToMs(laterIsoOrMs);
+  const earlierMs = parseIsoToMs(earlierIsoOrMs);
+  if (laterMs === null || earlierMs === null) {
+    return null;
+  }
+  return Math.floor(laterMs / ONE_MINUTE_MS) - Math.floor(earlierMs / ONE_MINUTE_MS);
+}
+
+/**
+ * Wyznacza czas trwania (w sekundach, wielokrotność 60 s) spójny z wyświetlanymi
+ * godzinami HH:MM odjazdu i przyjazdu.
+ */
+export function computeDisplayedDurationS(
+  departIsoOrMs: string | number,
+  arriveIsoOrMs: string | number,
+): number | null {
+  const diffMin = computeDisplayedMinuteDiff(arriveIsoOrMs, departIsoOrMs);
+  if (diffMin === null || diffMin < 0) {
+    return null;
+  }
+  return diffMin * 60;
+}
+
 function addCalendarDays(
   year: number,
   month: number,

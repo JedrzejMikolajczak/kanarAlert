@@ -1,5 +1,12 @@
 import { MOBILE_TEXTS, type Journey, type RideLeg } from '@kanaralert/shared';
-import { formatWarsawTimeHHMM, getWarsawDayDiff } from './plannerTime';
+import {
+  formatDisruptionMessage,
+  formatJourneyAlertShort,
+  getJourneyTimingSummary,
+  sortJourneyAlertsForDisplay,
+  type JourneyTransferDisruption,
+} from './journeyRefresh';
+import { computeDisplayedDurationS, formatWarsawTimeHHMM, getWarsawDayDiff } from './plannerTime';
 
 export function isWalkOnlyJourney(journey: Journey): boolean {
   return journey.legs.length > 0 && journey.legs.every((leg) => leg.kind === 'walk');
@@ -93,13 +100,19 @@ export function formatStopsCount(count: number): string {
  */
 export function formatJourneyAccessibilityLabel(
   journey: Journey,
-  options?: { readonly departed?: boolean },
+  options?: {
+    readonly departed?: boolean;
+    readonly demoMode?: boolean;
+    readonly disruption?: JourneyTransferDisruption | null;
+  },
 ): string {
   const departTime = formatWarsawTimeHHMM(journey.departAt);
   const arriveTime = formatWarsawTimeHHMM(journey.arriveAt);
   const dayDiff = getWarsawDayDiff(journey.departAt, journey.arriveAt);
   const arriveSuffix = dayDiff > 0 ? ' następnego dnia' : '';
-  const durationText = formatDurationSpoken(journey.durationS);
+  const displayedDurationS =
+    computeDisplayedDurationS(journey.departAt, journey.arriveAt) ?? journey.durationS;
+  const durationText = formatDurationSpoken(displayedDurationS);
   const walkOnly = isWalkOnlyJourney(journey);
   const isDeparted = Boolean(options?.departed) && !walkOnly;
   const departedPrefix = isDeparted ? `${MOBILE_TEXTS.planner.card.departedBadge}. ` : '';
@@ -129,6 +142,27 @@ export function formatJourneyAccessibilityLabel(
   }
   if (journey.walkM > 0) {
     parts.push(`dojście ${formatDistanceSpoken(journey.walkM)}`);
+  }
+
+  if (options?.demoMode !== undefined) {
+    const summary = getJourneyTimingSummary(journey, options.demoMode);
+    if (summary.combinedDelayLabel) {
+      parts.push(
+        `opóźnienie ${summary.combinedDelayLabel}, ${MOBILE_TEXTS.planner.live.scheduledTimePrefix.toLowerCase()} ${summary.scheduledDepartHHMM} do ${summary.scheduledArriveHHMM}`,
+      );
+    } else if (summary.isOnTime) {
+      parts.push(MOBILE_TEXTS.departures.onTime);
+    }
+    if (summary.sourceLongLabel) {
+      parts.push(summary.sourceLongLabel);
+    }
+    const sortedAlerts = sortJourneyAlertsForDisplay(journey.alerts);
+    if (sortedAlerts.length > 0) {
+      parts.push(formatJourneyAlertShort(sortedAlerts[0]!, sortedAlerts.length - 1));
+    }
+    if (options.disruption) {
+      parts.push(formatDisruptionMessage(options.disruption));
+    }
   }
 
   return `${departedPrefix}${parts.join(', ')}.`;

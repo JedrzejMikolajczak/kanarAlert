@@ -14,6 +14,7 @@ export {
   isActiveJourneyExpired,
   markActiveJourneyFitted,
   resetActiveJourneyStore,
+  setActiveJourneyRefreshError,
   setActiveJourneyScope,
   startActiveJourney,
   subscribeActiveJourney,
@@ -21,6 +22,7 @@ export {
   type ActiveJourneyState,
   type ActiveJourneyStore,
   type MapIncidentsScope,
+  type StartActiveJourneyOptions,
 } from './activeJourneyStore';
 export { useActiveJourney } from './useActiveJourney';
 export {

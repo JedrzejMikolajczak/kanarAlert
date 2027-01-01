@@ -9,6 +9,7 @@ import {
   MeResponseSchema,
   MOBILE_TEXTS,
   NearbyStopsResponseSchema,
+  PlanRefreshResponseSchema,
   PlanResponseSchema,
   RegisterResponseSchema,
   ReportSuggestionsResponseSchema,
@@ -20,6 +21,7 @@ import {
   type LoginBody,
   type NearbyStopsBody,
   type PlanBody,
+  type PlanRefreshBody,
   type RegisterBody,
   type ReportSuggestionsBody,
   type StopDeparturesQuery,
@@ -329,6 +331,9 @@ export function createHttpApiClient(options: HttpApiClientOptions): ApiClient {
     getLines: () => request('GET', '/v1/lines', LinesResponseSchema),
 
     planJourney: (body: PlanBody) => request('POST', '/v1/plan', PlanResponseSchema, body),
+
+    refreshPlan: (body: PlanRefreshBody) =>
+      request('POST', '/v1/plan/refresh', PlanRefreshResponseSchema, body),
 
     getReportSuggestions: (body: ReportSuggestionsBody) =>
       request('POST', '/v1/report-suggestions', ReportSuggestionsResponseSchema, body),

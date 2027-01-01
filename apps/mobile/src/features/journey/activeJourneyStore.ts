@@ -1,7 +1,19 @@
 import { MOBILE_TEXTS, type Journey } from '@kanaralert/shared';
 import { appClock } from '../../api/clock';
+import {
+  createInitialJourneyLiveMeta,
+  type JourneyLiveMeta,
+  type PlannerSearchContext,
+} from '../planner/journeyRefresh';
+import type { PlaceSelection } from '../planner/plannerState';
 
 export type MapIncidentsScope = 'route' | 'all';
+
+export type StartActiveJourneyOptions = {
+  readonly liveMeta?: JourneyLiveMeta;
+  readonly destinationPlace?: PlaceSelection;
+  readonly searchContext?: PlannerSearchContext | null;
+};
 
 export type ActiveJourneyState = {
   readonly journey: Journey;
@@ -15,6 +27,14 @@ export type ActiveJourneyState = {
   readonly showMapTicketReminder: boolean;
   /** Ostatnie sessionId, dla którego Mapa dopasowała już kadr do trasy. */
   readonly fittedSessionId: number | null;
+  /** Metadane odświeżania na żywo (stracona przesiadka, odwołanie, czas stanu). */
+  readonly liveMeta: JourneyLiveMeta;
+  /** Cel podróży zapamiętany wyłącznie w RAM (do ponownego wyszukania po straconej przesiadce). */
+  readonly destinationPlace: PlaceSelection;
+  /** Zapytanie, z którego powstała podróż (wyłącznie w RAM — powtarzane przed odjazdem). */
+  readonly searchContext: PlannerSearchContext | null;
+  /** Ostatni błąd odświeżania na żywo (null, gdy dane są aktualne). */
+  readonly refreshError: unknown | null;
 };
 
 /** Podróż kończy się samoczynnie 30 minut po planowanym przyjeździe według appClock. */
@@ -74,9 +94,14 @@ export function getJourneyDestination(journey: Pick<Journey, 'legs'>): string {
 export type ActiveJourneyStore = {
   getSnapshot: () => ActiveJourneyState | null;
   subscribe: (listener: () => void) => () => void;
-  start: (journey: Journey, nowMs?: number) => ActiveJourneyState;
+  start: (
+    journey: Journey,
+    nowMs?: number,
+    options?: StartActiveJourneyOptions,
+  ) => ActiveJourneyState;
   /** Podmienia dane połączenia w trakcie tej samej podróży (dla T34) bez resetu przełącznika i bez ruchu mapy. */
-  updateJourney: (journey: Journey) => boolean;
+  updateJourney: (journey: Journey, liveMeta?: JourneyLiveMeta) => boolean;
+  setRefreshError: (error: unknown | null) => void;
   setScope: (scope: MapIncidentsScope) => void;
   dismissMapTicketReminder: () => void;
   markFitted: (sessionId: number) => void;
@@ -111,7 +136,11 @@ export function createActiveJourneyStore(
     };
   };
 
-  const start = (journey: Journey, nowMs: number = getNowMs()): ActiveJourneyState => {
+  const start = (
+    journey: Journey,
+    nowMs: number = getNowMs(),
+    options?: StartActiveJourneyOptions,
+  ): ActiveJourneyState => {
     nextSessionId += 1;
     current = {
       journey,
@@ -120,24 +149,46 @@ export function createActiveJourneyStore(
       scope: 'route',
       showMapTicketReminder: true,
       fittedSessionId: null,
+      liveMeta: options?.liveMeta ?? createInitialJourneyLiveMeta(nowMs),
+      destinationPlace: options?.destinationPlace ?? options?.searchContext?.to ?? null,
+      searchContext: options?.searchContext ?? null,
+      refreshError: null,
     };
     notify();
     return current;
   };
 
-  const updateJourney = (journey: Journey): boolean => {
+  const updateJourney = (journey: Journey, liveMeta?: JourneyLiveMeta): boolean => {
     if (!current) {
       return false;
     }
-    if (current.journey === journey) {
+    const nextMeta = liveMeta ?? current.liveMeta;
+    if (
+      current.journey === journey &&
+      current.liveMeta === nextMeta &&
+      current.refreshError === null
+    ) {
       return true;
     }
     current = {
       ...current,
       journey,
+      liveMeta: nextMeta,
+      refreshError: null,
     };
     notify();
     return true;
+  };
+
+  const setRefreshError = (error: unknown | null): void => {
+    if (!current || current.refreshError === error) {
+      return;
+    }
+    current = {
+      ...current,
+      refreshError: error,
+    };
+    notify();
   };
 
   const setScope = (scope: MapIncidentsScope): void => {
@@ -207,6 +258,7 @@ export function createActiveJourneyStore(
     subscribe,
     start,
     updateJourney,
+    setRefreshError,
     setScope,
     dismissMapTicketReminder,
     markFitted,
@@ -226,12 +278,20 @@ export function subscribeActiveJourney(listener: () => void): () => void {
   return defaultStore.subscribe(listener);
 }
 
-export function startActiveJourney(journey: Journey, nowMs?: number): ActiveJourneyState {
-  return defaultStore.start(journey, nowMs);
+export function startActiveJourney(
+  journey: Journey,
+  nowMs?: number,
+  options?: StartActiveJourneyOptions,
+): ActiveJourneyState {
+  return defaultStore.start(journey, nowMs, options);
 }
 
-export function updateActiveJourney(journey: Journey): boolean {
-  return defaultStore.updateJourney(journey);
+export function updateActiveJourney(journey: Journey, liveMeta?: JourneyLiveMeta): boolean {
+  return defaultStore.updateJourney(journey, liveMeta);
+}
+
+export function setActiveJourneyRefreshError(error: unknown | null): void {
+  defaultStore.setRefreshError(error);
 }
 
 export function setActiveJourneyScope(scope: MapIncidentsScope): void {

@@ -1,8 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
-import { MOBILE_TEXTS, type Journey, type PlanBody, type StopGroup } from '@kanaralert/shared';
+import {
+  MOBILE_TEXTS,
+  type Journey,
+  type PlaceInput,
+  type PlanBody,
+  type PlanRefreshResponse,
+  type StopGroup,
+} from '@kanaralert/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -15,7 +22,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { appClock, useApi, useAppConfig, useLocation } from '../../api';
+import { appClock, isServerUnreachableError, useApi, useAppConfig, useLocation } from '../../api';
 import { EmptyState, ErrorState, LoadingState, ScreenContainer } from '../../components';
 import {
   colors,
@@ -26,13 +33,30 @@ import {
   spacing,
   typography,
 } from '../../theme';
+import { getActiveJourney, updateActiveJourney } from '../journey';
 import {
   DepartureTimePicker,
   type CustomTimeValue,
   type DepartureTimeMode,
 } from './DepartureTimePicker';
 import { JourneyCard } from './JourneyCard';
-import { setPlannedJourneys } from './journeyStore';
+import {
+  mergeJourneysListWithRefresh,
+  pickBestStopMatch,
+  resolveJourneyReplanForCard,
+  resolveRepeatSearchTime,
+} from './journeyRefresh';
+import {
+  applyRefreshedPlannedJourneys,
+  consumePendingPlannerReplan,
+  getLastPlannerSearchContext,
+  getPlannedJourneysSnapshot,
+  setLastPlannerSearchContext,
+  setPlannedJourneys,
+  subscribePendingPlannerReplan,
+  subscribePlannedJourneys,
+  type PendingPlannerReplan,
+} from './journeyStore';
 import { createPlannerSearchCoordinator } from './plannerLocation';
 import { PLAN_QUERY_OPTIONS } from './plannerQueryState';
 import {
@@ -46,8 +70,15 @@ import {
   validatePlanPlacesBeforeLocation,
   type PlaceSelection,
 } from './plannerState';
-import { isJourneyDeparted, resolveCustomDeparture } from './plannerTime';
+import {
+  formatWarsawTimeHHMM,
+  getWarsawParts,
+  isJourneyDeparted,
+  parseIsoToMs,
+  resolveCustomDeparture,
+} from './plannerTime';
 import { StopAutocompleteField } from './StopAutocompleteField';
+import { useJourneysRefresh } from './useJourneysRefresh';
 import { useScopedStickyQueryState } from './useScopedStickyQueryState';
 
 type SubmittedPlanSearch = {
@@ -59,6 +90,7 @@ export function PlannerScreenView() {
   const router = useRouter();
   const { client } = useApi();
   const { config } = useAppConfig();
+  const demoMode = config?.demoMode ?? true;
   const location = useLocation();
 
   const [from, setFrom] = useState<PlaceSelection>({ kind: 'my_location' });
@@ -71,6 +103,7 @@ export function PlannerScreenView() {
   const [customTime, setCustomTime] = useState<CustomTimeValue | null>(null);
   const [clockTickMs, setClockTickMs] = useState<number>(() => appClock.nowMs());
   const [isResolvingLocation, setIsResolvingLocation] = useState(false);
+  const [isResolvingReplan, setIsResolvingReplan] = useState(false);
 
   const [validationError, setValidationError] = useState<{
     field: 'from' | 'to' | 'general';
@@ -79,14 +112,21 @@ export function PlannerScreenView() {
 
   const searchSeqRef = useRef(0);
   const submittingSearchRef = useRef(false);
+  const lastSyncedSearchIdRef = useRef<number>(0);
   const [submittedSearch, setSubmittedSearch] = useState<SubmittedPlanSearch | null>(null);
+
+  const plannedSnapshot = useSyncExternalStore(
+    subscribePlannedJourneys,
+    getPlannedJourneysSnapshot,
+    getPlannedJourneysSnapshot,
+  );
 
   const searchCoordinator = useMemo(
     () => createPlannerSearchCoordinator((resolving) => setIsResolvingLocation(resolving)),
     [],
   );
 
-  // Odświeżaj etykietę „Teraz HH:MM” i stan „Odjechało” według appClock (bez ponawiania zapytania).
+  // Odświeżaj etykietę „Teraz HH:MM” i stan „Odjechało” według appClock (bez ponawiania zapytania /plan).
   useEffect(() => {
     setClockTickMs(appClock.nowMs());
     const interval = setInterval(() => {
@@ -102,16 +142,6 @@ export function PlannerScreenView() {
       appStateSub.remove();
     };
   }, [config?.serverTime]);
-
-  // Przy powrocie na zakładkę odświeżamy sam zegar UI; przy wyjściu z ekranu anulujemy czekanie na GPS.
-  useFocusEffect(
-    useCallback(() => {
-      setClockTickMs(appClock.nowMs());
-      return () => {
-        searchCoordinator.cancel();
-      };
-    }, [searchCoordinator]),
-  );
 
   useEffect(() => {
     return () => {
@@ -157,11 +187,17 @@ export function PlannerScreenView() {
     submittingSearchRef.current = false;
   }, [submittedSearch?.id]);
 
+  // Synchronizacja świeżych wyników `/v1/plan` do pamięci planera (raz na każde wyszukiwanie).
   useEffect(() => {
-    if (stickyPlan.data?.journeys) {
-      setPlannedJourneys(stickyPlan.data.journeys);
+    if (
+      submittedSearch !== null &&
+      stickyPlan.data?.journeys &&
+      lastSyncedSearchIdRef.current !== submittedSearch.id
+    ) {
+      lastSyncedSearchIdRef.current = submittedSearch.id;
+      setPlannedJourneys(stickyPlan.data.journeys, appClock.nowMs());
     }
-  }, [stickyPlan.data]);
+  }, [submittedSearch, stickyPlan.data]);
 
   const handleFromQueryChange = (text: string) => {
     searchCoordinator.cancel();
@@ -234,87 +270,388 @@ export function PlannerScreenView() {
     setValidationError(null);
   };
 
-  const executeSearch = async (modeOverride?: DepartureTimeMode) => {
-    if (planQuery.isFetching || searchCoordinator.isResolving() || submittingSearchRef.current) {
-      return;
-    }
-    Keyboard.dismiss();
-
-    const effectiveTimeMode = modeOverride ?? timeMode;
-    if (modeOverride === 'now' && timeMode !== 'now') {
-      setTimeMode('now');
-    }
-
-    const preValidation = validatePlanPlacesBeforeLocation({
-      from,
-      fromQuery,
-      to,
-      toQuery,
-    });
-    if (!preValidation.ok) {
-      setValidationError({ field: preValidation.field, message: preValidation.message });
-      return;
-    }
-
-    const initiatedNowMs = appClock.nowMs();
-    setClockTickMs(initiatedNowMs);
-
-    const departAtIso =
-      effectiveTimeMode === 'custom' && customTime
-        ? resolveCustomDeparture(initiatedNowMs, customTime.hour, customTime.minute).iso
-        : undefined;
-
-    let resolvedCoords = location.coords;
-    let resolvedStatus = location.status;
-
-    if (usesMyLocation(from, to)) {
-      const coordinated = await searchCoordinator.resolveLocationForSearch({
-        location,
-        refreshLocation: location.refresh,
-        nowMs: () => appClock.nowMs(),
+  const submitPlanBody = useCallback(
+    (
+      body: PlanBody,
+      context: {
+        from: PlaceSelection;
+        fromQuery: string;
+        to: PlaceSelection;
+        toQuery: string;
+        timeMode: DepartureTimeMode;
+        customTime: CustomTimeValue | null;
+      },
+    ) => {
+      setValidationError(null);
+      setClockTickMs(appClock.nowMs());
+      setLastPlannerSearchContext({
+        ...context,
+        departAtIso: body.departAt,
       });
+      submittingSearchRef.current = true;
+      searchSeqRef.current += 1;
+      setSubmittedSearch({
+        id: searchSeqRef.current,
+        body,
+      });
+    },
+    [],
+  );
 
-      if (coordinated.outcome === 'ignored_busy' || coordinated.outcome === 'cancelled') {
+  const executeSearch = useCallback(
+    async (
+      modeOverride?: DepartureTimeMode,
+      placesOverride?: {
+        from: PlaceSelection;
+        fromQuery: string;
+        to: PlaceSelection;
+        toQuery: string;
+        customTime?: CustomTimeValue | null;
+      },
+    ) => {
+      if (planQuery.isFetching || searchCoordinator.isResolving() || submittingSearchRef.current) {
+        return;
+      }
+      Keyboard.dismiss();
+
+      const targetFrom = placesOverride ? placesOverride.from : from;
+      const targetFromQuery = placesOverride ? placesOverride.fromQuery : fromQuery;
+      const targetTo = placesOverride ? placesOverride.to : to;
+      const targetToQuery = placesOverride ? placesOverride.toQuery : toQuery;
+      const targetCustomTime =
+        placesOverride && placesOverride.customTime !== undefined
+          ? placesOverride.customTime
+          : customTime;
+
+      const effectiveTimeMode = modeOverride ?? timeMode;
+      if (modeOverride === 'now' && timeMode !== 'now') {
+        setTimeMode('now');
+      }
+
+      const preValidation = validatePlanPlacesBeforeLocation({
+        from: targetFrom,
+        fromQuery: targetFromQuery,
+        to: targetTo,
+        toQuery: targetToQuery,
+      });
+      if (!preValidation.ok) {
+        setValidationError({ field: preValidation.field, message: preValidation.message });
         return;
       }
 
-      if (coordinated.result.ok) {
-        resolvedCoords = coordinated.result.coords;
-        resolvedStatus = 'granted';
-      } else {
-        resolvedCoords = null;
-        resolvedStatus = coordinated.result.status;
-      }
-    }
+      const initiatedNowMs = appClock.nowMs();
+      setClockTickMs(initiatedNowMs);
 
-    const built = buildPlanRequest({
+      const departAtIso =
+        effectiveTimeMode === 'custom' && targetCustomTime
+          ? resolveCustomDeparture(initiatedNowMs, targetCustomTime.hour, targetCustomTime.minute)
+              .iso
+          : undefined;
+
+      let resolvedCoords = location.coords;
+      let resolvedStatus = location.status;
+
+      if (usesMyLocation(targetFrom, targetTo)) {
+        const coordinated = await searchCoordinator.resolveLocationForSearch({
+          location,
+          refreshLocation: location.refresh,
+          nowMs: () => appClock.nowMs(),
+        });
+
+        if (coordinated.outcome === 'ignored_busy' || coordinated.outcome === 'cancelled') {
+          return;
+        }
+
+        if (coordinated.result.ok) {
+          resolvedCoords = coordinated.result.coords;
+          resolvedStatus = 'granted';
+        } else {
+          resolvedCoords = null;
+          resolvedStatus = coordinated.result.status;
+        }
+      }
+
+      const built = buildPlanRequest({
+        from: targetFrom,
+        fromQuery: targetFromQuery,
+        to: targetTo,
+        toQuery: targetToQuery,
+        locationCoords: resolvedCoords,
+        locationStatus: resolvedStatus,
+        departAtIso,
+      });
+
+      if (!built.ok) {
+        setValidationError({ field: built.field, message: built.message });
+        return;
+      }
+
+      submitPlanBody(built.body, {
+        from: targetFrom,
+        fromQuery: targetFromQuery,
+        to: targetTo,
+        toQuery: targetToQuery,
+        timeMode: effectiveTimeMode,
+        customTime: targetCustomTime,
+      });
+    },
+    [
+      planQuery.isFetching,
+      searchCoordinator,
       from,
       fromQuery,
       to,
       toQuery,
-      locationCoords: resolvedCoords,
-      locationStatus: resolvedStatus,
-      departAtIso,
-    });
+      customTime,
+      timeMode,
+      location,
+      submitPlanBody,
+    ],
+  );
 
-    if (!built.ok) {
-      setValidationError({ field: built.field, message: built.message });
+  const runPendingReplan = useCallback(
+    async (replan: PendingPlannerReplan) => {
+      if (replan.kind === 'repeat_original') {
+        const nowMs = appClock.nowMs();
+        const saved = replan.searchContext ?? getLastPlannerSearchContext();
+        if (saved) {
+          const resolvedTime = resolveRepeatSearchTime({
+            timeMode: saved.timeMode,
+            customTime: saved.customTime,
+            departAtIso: saved.departAtIso,
+            nowMs,
+          });
+          userEditedFromRef.current = true;
+          setFrom(saved.from);
+          setFromQuery(saved.fromQuery);
+          setTo(saved.to);
+          setToQuery(saved.toQuery);
+          setTimeMode(resolvedTime.timeMode);
+          setCustomTime(resolvedTime.customTime);
+          await executeSearch(resolvedTime.timeMode, {
+            from: saved.from,
+            fromQuery: saved.fromQuery,
+            to: saved.to,
+            toQuery: saved.toQuery,
+            customTime: resolvedTime.customTime,
+          });
+        } else {
+          const resolvedTime = resolveRepeatSearchTime({
+            timeMode,
+            customTime,
+            nowMs,
+          });
+          setTimeMode(resolvedTime.timeMode);
+          await executeSearch(resolvedTime.timeMode);
+        }
+        return;
+      }
+
+      setIsResolvingReplan(true);
+      setValidationError(null);
+      try {
+        let resolvedFromStop: StopGroup | null = null;
+        try {
+          const fromRes = await client.getStops({ q: replan.fromStopName, limit: 10 });
+          resolvedFromStop = pickBestStopMatch(
+            fromRes.stops,
+            replan.fromStopName,
+            replan.fromCoord,
+          );
+        } catch {
+          resolvedFromStop = null;
+        }
+
+        let nextToSelection: PlaceSelection = replan.toPlace;
+        let nextToQuery = nextToSelection
+          ? getPlaceDisplayText(nextToSelection)
+          : replan.toStopName;
+        let toInput: PlaceInput | null = null;
+
+        if (nextToSelection?.kind === 'stop') {
+          toInput = { type: 'stop', stopGroupId: nextToSelection.stop.id };
+        } else if (nextToSelection?.kind === 'my_location' && location.coords) {
+          toInput = {
+            type: 'point',
+            lat: location.coords.lat,
+            lon: location.coords.lon,
+            label: MOBILE_TEXTS.planner.myLocationLabel,
+          };
+        } else {
+          try {
+            const toRes = await client.getStops({ q: replan.toStopName, limit: 10 });
+            const matchedTo = pickBestStopMatch(toRes.stops, replan.toStopName, replan.toCoord);
+            if (matchedTo) {
+              nextToSelection = { kind: 'stop', stop: matchedTo };
+              nextToQuery = matchedTo.name;
+              toInput = { type: 'stop', stopGroupId: matchedTo.id };
+            }
+          } catch {
+            // Spadek do współrzędnych punktu docelowego, jeśli dostępne.
+          }
+          if (!toInput && replan.toCoord) {
+            toInput = {
+              type: 'point',
+              lat: replan.toCoord.lat,
+              lon: replan.toCoord.lon,
+              label: replan.toStopName,
+            };
+          }
+        }
+
+        const nextFromSelection: PlaceSelection = resolvedFromStop
+          ? { kind: 'stop', stop: resolvedFromStop }
+          : null;
+        const nextFromQuery = resolvedFromStop ? resolvedFromStop.name : replan.fromStopName;
+
+        const nextDepartMs = replan.departAtIso ? parseIsoToMs(replan.departAtIso) : null;
+        const nextCustomTime: CustomTimeValue | null =
+          nextDepartMs !== null
+            ? (() => {
+                const parts = getWarsawParts(nextDepartMs);
+                return { hour: parts.hour, minute: parts.minute };
+              })()
+            : null;
+        const nextTimeMode: DepartureTimeMode = nextCustomTime !== null ? 'custom' : 'now';
+
+        userEditedFromRef.current = true;
+        setFrom(nextFromSelection);
+        setFromQuery(nextFromQuery);
+        setTo(nextToSelection);
+        setToQuery(nextToQuery);
+        setTimeMode(nextTimeMode);
+        if (nextCustomTime !== null) {
+          setCustomTime(nextCustomTime);
+        }
+
+        const fromInput: PlaceInput | null = resolvedFromStop
+          ? { type: 'stop', stopGroupId: resolvedFromStop.id }
+          : replan.fromCoord
+            ? {
+                type: 'point',
+                lat: replan.fromCoord.lat,
+                lon: replan.fromCoord.lon,
+                label: replan.fromStopName,
+              }
+            : null;
+
+        if (!fromInput || !toInput) {
+          setValidationError({
+            field: 'general',
+            message: MOBILE_TEXTS.planner.states.errorTitle,
+          });
+          return;
+        }
+
+        submitPlanBody(
+          {
+            from: fromInput,
+            to: toInput,
+            ...(replan.departAtIso ? { departAt: replan.departAtIso } : {}),
+          },
+          {
+            from: nextFromSelection,
+            fromQuery: nextFromQuery,
+            to: nextToSelection,
+            toQuery: nextToQuery,
+            timeMode: nextTimeMode,
+            customTime: nextCustomTime,
+          },
+        );
+      } finally {
+        setIsResolvingReplan(false);
+      }
+    },
+    [client, customTime, executeSearch, location.coords, submitPlanBody, timeMode],
+  );
+
+  const runPendingReplanRef = useRef(runPendingReplan);
+  runPendingReplanRef.current = runPendingReplan;
+
+  // Przy powrocie na zakładkę odświeżamy zegar UI oraz obsługujemy ewentualne „Szukaj od nowa” ze szczegółów / Mapy.
+  useFocusEffect(
+    useCallback(() => {
+      setClockTickMs(appClock.nowMs());
+      const pending = consumePendingPlannerReplan();
+      if (pending) {
+        void runPendingReplanRef.current(pending);
+      }
+      return () => {
+        searchCoordinator.cancel();
+      };
+    }, [searchCoordinator]),
+  );
+
+  useEffect(() => {
+    return subscribePendingPlannerReplan(() => {
+      const pending = consumePendingPlannerReplan();
+      if (pending) {
+        void runPendingReplanRef.current(pending);
+      }
+    });
+  }, []);
+
+  const hasError = stickyPlan.error != null;
+  const resultState = classifyPlannerResult({
+    hasSearched: submittedSearch !== null,
+    isLoading:
+      isResolvingReplan || stickyPlan.isInitialLoading || (planQuery.isFetching && !hasError),
+    isError: hasError,
+    error: stickyPlan.error,
+    journeys: stickyPlan.data?.journeys,
+  });
+
+  const displayedJourneys = useMemo<readonly Journey[]>(() => {
+    if (resultState !== 'results' || !stickyPlan.data?.journeys) {
+      return [];
+    }
+    if (
+      submittedSearch !== null &&
+      lastSyncedSearchIdRef.current === submittedSearch.id &&
+      plannedSnapshot.journeys.length > 0
+    ) {
+      return plannedSnapshot.journeys;
+    }
+    return stickyPlan.data.journeys;
+  }, [resultState, stickyPlan.data?.journeys, submittedSearch, plannedSnapshot.journeys]);
+
+  const handleListRefreshed = useCallback((response: PlanRefreshResponse, nowMs: number) => {
+    const current = getPlannedJourneysSnapshot();
+    const merged = mergeJourneysListWithRefresh(
+      current.journeys,
+      response,
+      nowMs,
+      current.metaById,
+    );
+    // Spóźniona odpowiedź, która nie pasuje do żadnego połączenia na bieżącej liście,
+    // nie może nadpisywać `lastUpdatedAtMs` nowej listy.
+    if (merged.matchedCount === 0) {
       return;
     }
+    applyRefreshedPlannedJourneys(merged.journeys, merged.metaById, nowMs);
 
-    setValidationError(null);
-    setClockTickMs(appClock.nowMs());
-    submittingSearchRef.current = true;
-    searchSeqRef.current += 1;
-    setSubmittedSearch({
-      id: searchSeqRef.current,
-      body: built.body,
-    });
-  };
+    // Jeśli aktywna podróż znajduje się na tej liście, zsynchronizuj ją bez osobnego żądania.
+    const active = getActiveJourney();
+    if (active) {
+      const matched = merged.journeys.find((item) => item.id === active.journey.id);
+      if (matched) {
+        updateActiveJourney(matched, merged.metaById.get(matched.id));
+      }
+    }
+    setClockTickMs(nowMs);
+  }, []);
+
+  const { refreshError, retryRefresh } = useJourneysRefresh({
+    journeys: displayedJourneys,
+    lastUpdatedAtMs: plannedSnapshot.lastUpdatedAtMs,
+    onRefreshed: handleListRefreshed,
+    enabled: resultState === 'results' && !planQuery.isFetching && !isResolvingReplan,
+    scopeKey: submittedSearch?.id ?? 0,
+  });
 
   const handleOpenJourney = (journey: Journey) => {
-    if (stickyPlan.data?.journeys) {
-      setPlannedJourneys(stickyPlan.data.journeys);
+    if (displayedJourneys.length > 0 && lastSyncedSearchIdRef.current !== submittedSearch?.id) {
+      setPlannedJourneys(displayedJourneys, appClock.nowMs());
     }
     router.push({
       pathname: '/journey/[id]',
@@ -322,21 +659,31 @@ export function PlannerScreenView() {
     });
   };
 
-  const hasError = stickyPlan.error != null;
-  const resultState = classifyPlannerResult({
-    hasSearched: submittedSearch !== null,
-    isLoading: stickyPlan.isInitialLoading || (planQuery.isFetching && !hasError),
-    isError: hasError,
-    error: stickyPlan.error,
-    journeys: stickyPlan.data?.journeys,
-  });
+  const handleReplanJourney = useCallback(
+    (journey: Journey) => {
+      const meta = plannedSnapshot.metaById.get(journey.id);
+      if (!meta?.disruption) {
+        return;
+      }
+      const replan = resolveJourneyReplanForCard({
+        journey,
+        disruption: meta.disruption,
+        activeJourney: getActiveJourney(),
+        nowMs: appClock.nowMs(),
+      });
+      void runPendingReplanRef.current(replan);
+    },
+    [plannedSnapshot.metaById],
+  );
 
-  const isSearchBusy = isResolvingLocation || planQuery.isFetching;
-  const searchButtonText = isResolvingLocation
-    ? MOBILE_TEXTS.planner.resolvingLocationButton
-    : planQuery.isFetching
-      ? MOBILE_TEXTS.planner.searchingButton
-      : MOBILE_TEXTS.planner.searchButton;
+  const isSearchBusy = isResolvingLocation || isResolvingReplan || planQuery.isFetching;
+  const searchButtonText = isResolvingReplan
+    ? MOBILE_TEXTS.planner.live.replanLoading
+    : isResolvingLocation
+      ? MOBILE_TEXTS.planner.resolvingLocationButton
+      : planQuery.isFetching
+        ? MOBILE_TEXTS.planner.searchingButton
+        : MOBILE_TEXTS.planner.searchButton;
 
   const samePlaceError = getSamePlaceValidationError(from, to);
   const fromError = validationError?.field === 'from' ? validationError.message : null;
@@ -357,9 +704,14 @@ export function PlannerScreenView() {
     resultState === 'results' &&
     submittedSearch !== null &&
     shouldShowSearchFromNowPrompt({
-      journeys: stickyPlan.data?.journeys,
+      journeys: displayedJourneys,
       nowMs: clockTickMs,
     });
+
+  const listStaleTimeHHMM =
+    plannedSnapshot.lastUpdatedAtMs !== null
+      ? formatWarsawTimeHHMM(plannedSnapshot.lastUpdatedAtMs)
+      : null;
 
   return (
     <ScreenContainer>
@@ -502,8 +854,39 @@ export function PlannerScreenView() {
                 />
               ) : null}
 
-              {resultState === 'results' && stickyPlan.data ? (
+              {resultState === 'results' && displayedJourneys.length > 0 ? (
                 <View style={styles.journeysList}>
+                  {refreshError && listStaleTimeHHMM ? (
+                    <View style={styles.refreshStaleBar} accessibilityRole="alert">
+                      <View style={styles.refreshStaleTextWrap}>
+                        <Ionicons
+                          name="cloud-offline-outline"
+                          size={17}
+                          color={colors.warning}
+                          accessibilityElementsHidden
+                        />
+                        <Text maxFontSizeMultiplier={1.35} style={styles.refreshStaleText}>
+                          {isServerUnreachableError(refreshError)
+                            ? `${MOBILE_TEXTS.planner.live.offlineStalePrefix} ${listStaleTimeHHMM}`
+                            : `${MOBILE_TEXTS.planner.live.refreshErrorStalePrefix} ${listStaleTimeHHMM}`}
+                        </Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={MOBILE_TEXTS.states.retry}
+                        onPress={() => void retryRefresh()}
+                        style={({ pressed }) => [
+                          styles.refreshRetryButton,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text maxFontSizeMultiplier={1.3} style={styles.refreshRetryLabel}>
+                          {MOBILE_TEXTS.states.retry}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+
                   {showSearchFromNowPrompt ? (
                     <View style={styles.staleResultsBar}>
                       <Text style={styles.staleResultsText}>
@@ -526,12 +909,17 @@ export function PlannerScreenView() {
                       </Pressable>
                     </View>
                   ) : null}
-                  {stickyPlan.data.journeys.map((journey) => (
+
+                  {displayedJourneys.map((journey) => (
                     <JourneyCard
                       key={journey.id}
                       journey={journey}
+                      demoMode={demoMode}
+                      liveMeta={plannedSnapshot.metaById.get(journey.id) ?? null}
                       departed={isJourneyDeparted(journey, clockTickMs)}
                       onPress={handleOpenJourney}
+                      onReplan={() => handleReplanJourney(journey)}
+                      replanDisabled={isSearchBusy}
                     />
                   ))}
                 </View>
@@ -633,6 +1021,43 @@ const styles = StyleSheet.create({
   journeysList: {
     backgroundColor: colors.background,
   },
+  refreshStaleBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.warningSoft,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.warningBorder,
+  },
+  refreshStaleTextWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flex: 1,
+    minWidth: 180,
+  },
+  refreshStaleText: {
+    ...typography.timeCaption,
+    color: colors.warning,
+    fontWeight: '600',
+    flex: 1,
+  },
+  refreshRetryButton: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.sm,
+  },
+  refreshRetryLabel: {
+    ...typography.caption,
+    color: colors.primary,
+    fontWeight: '700',
+  },
   staleResultsBar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -666,5 +1091,8 @@ const styles = StyleSheet.create({
   searchFromNowLabel: {
     ...typography.bodyBold,
     color: colors.textPrimary,
+  },
+  pressed: {
+    opacity: 0.78,
   },
 });

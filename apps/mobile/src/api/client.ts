@@ -12,6 +12,8 @@ import type {
   NearbyStopsBody,
   NearbyStopsResponse,
   PlanBody,
+  PlanRefreshBody,
+  PlanRefreshResponse,
   PlanResponse,
   RegisterBody,
   RegisterResponse,
@@ -39,6 +41,7 @@ export interface ApiClient {
   ): Promise<StopDeparturesResponse>;
   getLines(): Promise<LinesResponse>;
   planJourney(body: PlanBody): Promise<PlanResponse>;
+  refreshPlan(body: PlanRefreshBody): Promise<PlanRefreshResponse>;
   getReportSuggestions(body: ReportSuggestionsBody): Promise<ReportSuggestionsResponse>;
   getIncidents(query?: IncidentsQuery): Promise<IncidentsResponse>;
   getIncident(id: string): Promise<IncidentResponse>;

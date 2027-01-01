@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { MOBILE_TEXTS, type CategoryId, type LineSummary } from '@kanaralert/shared';
+import {
+  MOBILE_TEXTS,
+  type CategoryId,
+  type LineSummary,
+  type PlanRefreshResponse,
+} from '@kanaralert/shared';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getUserErrorMessage, useLocation } from '../../api';
+import { appClock, getUserErrorMessage, useAppConfig, useLocation } from '../../api';
 import { ErrorState, LoadingState } from '../../components';
 import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import { useAuth } from '../auth';
@@ -17,10 +22,15 @@ import {
   markActiveJourneyFitted,
   reconcileIncidentSelection,
   resolveScopedIncidents,
+  setActiveJourneyRefreshError,
   setActiveJourneyScope,
+  updateActiveJourney,
   useActiveJourney,
   type MapIncidentsScope,
 } from '../journey';
+import { mergeJourneyWithRefresh, resolveJourneyReplanRequest } from '../planner/journeyRefresh';
+import { requestPlannerReplan, updatePlannedJourneyById } from '../planner/journeyStore';
+import { useJourneysRefresh } from '../planner/useJourneysRefresh';
 import { setReportFabSuppressed } from '../report/reportFabSuppression';
 import {
   shouldShowTicketReminderForIncident,
@@ -51,6 +61,8 @@ type SelectedStopGroup = {
 export function MapScreenView() {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+  const { config } = useAppConfig();
+  const demoMode = config?.demoMode ?? true;
   const location = useLocation();
   const activeJourney = useActiveJourney();
 
@@ -117,6 +129,45 @@ export function MapScreenView() {
       expireActiveJourneyIfNeeded(clockTickMs);
     }
   }, [activeJourney, clockTickMs]);
+
+  const activeJourneyList = useMemo(
+    () => (activeJourney ? [activeJourney.journey] : []),
+    [activeJourney],
+  );
+
+  const handleActiveJourneyRefreshed = useCallback(
+    (response: PlanRefreshResponse, nowMs: number) => {
+      if (!activeJourney) {
+        return;
+      }
+      const refreshed = response.journeys.find((item) => item.id === activeJourney.journey.id);
+      if (refreshed === undefined) {
+        return;
+      }
+      const merged = mergeJourneyWithRefresh(
+        activeJourney.journey,
+        refreshed,
+        nowMs,
+        activeJourney.liveMeta,
+      );
+      updateActiveJourney(merged.journey, merged.meta);
+      updatePlannedJourneyById(merged.journey, merged.meta, nowMs);
+    },
+    [activeJourney],
+  );
+
+  const handleActiveJourneyRefreshError = useCallback((error: unknown) => {
+    setActiveJourneyRefreshError(error);
+  }, []);
+
+  const { refreshError: activeJourneyRefreshError } = useJourneysRefresh({
+    journeys: activeJourneyList,
+    lastUpdatedAtMs: activeJourney?.liveMeta.updatedAtMs ?? null,
+    onRefreshed: handleActiveJourneyRefreshed,
+    onError: handleActiveJourneyRefreshError,
+    enabled: activeJourney !== null,
+    scopeKey: activeJourney?.sessionId ?? 0,
+  });
 
   const linesMap = useMemo(() => {
     const map = new Map<string, LineSummary>();
@@ -204,6 +255,22 @@ export function MapScreenView() {
     });
   }, [activeJourney, router]);
 
+  const handleReplanActiveJourney = useCallback(() => {
+    if (!activeJourney || !activeJourney.liveMeta.disruption) {
+      return;
+    }
+    const replan = resolveJourneyReplanRequest({
+      journey: activeJourney.journey,
+      disruption: activeJourney.liveMeta.disruption,
+      isActiveJourney: true,
+      nowMs: appClock.nowMs(),
+      destinationPlace: activeJourney.destinationPlace,
+      searchContext: activeJourney.searchContext,
+    });
+    requestPlannerReplan(replan);
+    router.navigate('/(tabs)');
+  }, [activeJourney, router]);
+
   const handleRouteFitted = useCallback((sessionId: number) => {
     markActiveJourneyFitted(sessionId);
   }, []);
@@ -257,12 +324,16 @@ export function MapScreenView() {
       {activeJourney ? (
         <ActiveJourneyBar
           journey={activeJourney.journey}
+          demoMode={demoMode}
+          liveMeta={activeJourney.liveMeta}
+          refreshError={activeJourneyRefreshError ?? activeJourney.refreshError}
           scope={activeJourney.scope}
           offRouteCount={offRouteCount}
           showOffRouteCount={viewState.showListCount}
           onChangeScope={handleChangeScope}
           onOpenDetails={handleOpenJourneyDetails}
           onEndJourney={handleEndJourney}
+          onReplan={handleReplanActiveJourney}
         />
       ) : null}
 

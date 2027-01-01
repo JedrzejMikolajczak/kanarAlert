@@ -143,9 +143,78 @@ describe('activeJourneyStore', () => {
     expect(store.getSnapshot()).toBeNull();
   });
 
+  it('przesuwa samoczynny koniec podróży wraz z opóźnieniem przyjazdu z odświeżania (T34)', () => {
+    const initialArriveMs = Date.parse(DIRECT_JOURNEY.arriveAt);
+    const oldAutoEndMs = initialArriveMs + ACTIVE_JOURNEY_AUTO_END_DELAY_MS;
+    const delayMs = 15 * 60_000;
+    const delayedArriveIso = new Date(initialArriveMs + delayMs).toISOString();
+    const newAutoEndMs = initialArriveMs + delayMs + ACTIVE_JOURNEY_AUTO_END_DELAY_MS;
+
+    let nowMs = Date.parse('2026-12-16T15:30:00+01:00');
+    const store = createActiveJourneyStore(() => nowMs);
+    store.start(DIRECT_JOURNEY, nowMs);
+
+    store.updateJourney({
+      ...DIRECT_JOURNEY,
+      arriveAt: delayedArriveIso,
+      durationS: DIRECT_JOURNEY.durationS + 15 * 60,
+    });
+
+    // W dawnym momencie wygaśnięcia podróż nadal trwa, bo przyjazd się przesunął
+    nowMs = oldAutoEndMs;
+    expect(store.expireIfNeeded(nowMs)).toBe(false);
+    expect(store.getSnapshot()).not.toBeNull();
+
+    // Kończy się dopiero 30 min po nowym, opóźnionym przyjeździe
+    nowMs = newAutoEndMs;
+    expect(store.expireIfNeeded(nowMs)).toBe(true);
+    expect(store.getSnapshot()).toBeNull();
+  });
+
   it('wyznacza nazwę celu z ostatniego odcinka podróży', () => {
     expect(getJourneyDestination(DIRECT_JOURNEY)).toBe('Os. Sobieskiego');
     expect(getJourneyDestination(TRANSFER_JOURNEY)).toBe('Os. Sobieskiego');
     expect(getJourneyDestination({ legs: [] })).toBe('Cel');
+  });
+
+  it('zapamiętuje pełny searchContext rozpoczętej podróży w RAM i zachowuje go po odświeżeniu danych (runda 3)', () => {
+    const nowMs = Date.parse('2026-12-16T15:25:00+01:00');
+    const store = createActiveJourneyStore(() => nowMs);
+
+    const stopA = {
+      id: 'sg-a',
+      name: 'Politechnika',
+      lat: 52.4045,
+      lon: 16.9502,
+      lines: ['13'],
+    };
+    const stopB = {
+      id: 'sg-b',
+      name: 'Port Lotniczy Ławica',
+      lat: 52.4139,
+      lon: 16.8271,
+      lines: ['159'],
+    };
+    const searchContext = {
+      from: { kind: 'stop' as const, stop: stopA },
+      fromQuery: 'Politechnika',
+      to: { kind: 'stop' as const, stop: stopB },
+      toQuery: 'Port Lotniczy Ławica',
+      timeMode: 'custom' as const,
+      customTime: { hour: 15, minute: 30 },
+      departAtIso: '2026-12-16T15:30:00+01:00',
+    };
+
+    const started = store.start(DIRECT_JOURNEY, nowMs, { searchContext });
+    expect(started.searchContext).toEqual(searchContext);
+    expect(started.destinationPlace).toEqual({ kind: 'stop', stop: stopB });
+
+    const refreshed: Journey = {
+      ...DIRECT_JOURNEY,
+      arriveAt: '2026-12-16T15:59:00+01:00',
+    };
+    expect(store.updateJourney(refreshed)).toBe(true);
+    expect(store.getSnapshot()?.searchContext).toEqual(searchContext);
+    expect(store.getSnapshot()?.destinationPlace).toEqual({ kind: 'stop', stop: stopB });
   });
 });

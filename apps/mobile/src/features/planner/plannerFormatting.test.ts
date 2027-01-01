@@ -194,6 +194,36 @@ describe('plannerFormatting', () => {
     expect(formatJourneyAccessibilityLabel(WALK_ONLY_JOURNEY, { departed: true })).toBe(
       'Trasa piesza: wyjście 15:30, przyjście 15:36, czas 6 minut, dystans 420 metrów.',
     );
+    // Z trybem na żywo, opóźnieniem i utrudnieniem etykieta zawiera pełny kontekst głosowy
+    const delayedJourney: Journey = {
+      ...DIRECT_JOURNEY,
+      departAt: '2026-12-16T15:42:00+01:00',
+      arriveAt: '2026-12-16T16:03:00+01:00',
+      legs: [
+        {
+          ...(DIRECT_JOURNEY.legs[0] as Extract<Journey['legs'][number], { kind: 'ride' }>),
+          departAt: '2026-12-16T15:42:00+01:00',
+          arriveAt: '2026-12-16T16:03:00+01:00',
+          delayS: 180,
+          realtime: true,
+        },
+      ],
+      alerts: [
+        {
+          incidentId: 'inc-1',
+          category: 'breakdown',
+          line: '16',
+          stopName: 'Politechnika',
+          legIndex: 0,
+          confirmed: true,
+          expiresAt: '2026-12-16T16:20:00+01:00',
+        },
+      ],
+    };
+    const spokenLive = formatJourneyAccessibilityLabel(delayedJourney, { demoMode: true });
+    expect(spokenLive).toContain('+3 min');
+    expect(spokenLive).toContain('dane demo');
+    expect(spokenLive).toContain('Awaria na 16, Politechnika');
   });
 
   it('zapewnia kontrast dla białych linii (#FFFFFF) na mapie', () => {

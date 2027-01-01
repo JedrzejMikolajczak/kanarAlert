@@ -4,6 +4,17 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LineBadge } from '../../components';
 import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
 import {
+  JourneyCardAlertRow,
+  JourneyDataSourceBadge,
+  JourneyDisruptionBanner,
+} from './JourneyLiveBadges';
+import {
+  formatStaleTimestampLabel,
+  getJourneyTimingSummary,
+  sortJourneyAlertsForDisplay,
+  type JourneyLiveMeta,
+} from './journeyRefresh';
+import {
   formatDistance,
   formatDuration,
   formatJourneyAccessibilityLabel,
@@ -11,19 +22,31 @@ import {
   getJourneyRideLegs,
   isWalkOnlyJourney,
 } from './plannerFormatting';
-import { formatWarsawTimeHHMM, getWarsawDayDiff } from './plannerTime';
+import { computeDisplayedDurationS, getWarsawDayDiff } from './plannerTime';
 
 type JourneyCardProps = {
   journey: Journey;
+  demoMode: boolean;
+  liveMeta?: JourneyLiveMeta | null;
   departed?: boolean;
   onPress: (journey: Journey) => void;
+  onReplan?: () => void;
+  replanDisabled?: boolean;
 };
 
-export function JourneyCard({ journey, departed = false, onPress }: JourneyCardProps) {
-  const departTime = formatWarsawTimeHHMM(journey.departAt);
-  const arriveTime = formatWarsawTimeHHMM(journey.arriveAt);
+export function JourneyCard({
+  journey,
+  demoMode,
+  liveMeta = null,
+  departed = false,
+  onPress,
+  onReplan,
+  replanDisabled = false,
+}: JourneyCardProps) {
   const dayDiff = getWarsawDayDiff(journey.departAt, journey.arriveAt);
-  const durationLabel = formatDuration(journey.durationS);
+  const displayedDurationS =
+    computeDisplayedDurationS(journey.departAt, journey.arriveAt) ?? journey.durationS;
+  const durationLabel = formatDuration(displayedDurationS);
   const walkOnly = isWalkOnlyJourney(journey);
   const isDeparted = departed && !walkOnly;
   const rideLegs = getJourneyRideLegs(journey);
@@ -33,96 +56,169 @@ export function JourneyCard({ journey, departed = false, onPress }: JourneyCardP
       ? `${transfersLabel}\u00A0· ${MOBILE_TEXTS.planner.card.walkPrefix} ${formatDistance(journey.walkM)}`
       : transfersLabel;
 
+  const timing = getJourneyTimingSummary(journey, demoMode);
+  const sortedAlerts = sortJourneyAlertsForDisplay(journey.alerts);
+  const primaryAlert = sortedAlerts[0] ?? null;
+  const disruption = liveMeta?.disruption ?? null;
+  const refreshUnavailable = Boolean(liveMeta?.refreshUnavailable);
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={formatJourneyAccessibilityLabel(journey, { departed: isDeparted })}
-      onPress={() => onPress(journey)}
-      style={({ pressed }) => [
-        styles.row,
-        isDeparted && styles.rowDeparted,
-        pressed && (isDeparted ? styles.rowDepartedPressed : styles.rowPressed),
-      ]}
-    >
-      <View style={styles.main}>
-        <View style={styles.topRow}>
-          <View style={styles.timesWrap}>
+    <View style={[styles.container, isDeparted && styles.containerDeparted]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={formatJourneyAccessibilityLabel(journey, {
+          departed: isDeparted,
+          demoMode,
+          disruption,
+        })}
+        onPress={() => onPress(journey)}
+        style={({ pressed }) => [
+          styles.row,
+          pressed && (isDeparted ? styles.rowDepartedPressed : styles.rowPressed),
+        ]}
+      >
+        <View style={styles.main}>
+          <View style={styles.topRow}>
+            <View style={styles.timesWrap}>
+              <Text
+                maxFontSizeMultiplier={1.4}
+                style={[styles.timesText, isDeparted && styles.timesTextDeparted]}
+              >
+                {timing.expectedDepartHHMM} → {timing.expectedArriveHHMM}
+              </Text>
+              {timing.combinedDelayLabel ? (
+                <Text
+                  maxFontSizeMultiplier={1.35}
+                  style={[
+                    styles.delayText,
+                    timing.isDelayed && styles.delayLate,
+                    timing.isEarly && styles.delayEarly,
+                    isDeparted && styles.delayDeparted,
+                  ]}
+                >
+                  {timing.combinedDelayLabel}
+                </Text>
+              ) : null}
+              {dayDiff > 0 ? (
+                <View style={[styles.nextDayBadge, isDeparted && styles.nextDayBadgeDeparted]}>
+                  <Text
+                    maxFontSizeMultiplier={1.3}
+                    style={[styles.nextDayText, isDeparted && styles.nextDayTextDeparted]}
+                  >
+                    {MOBILE_TEXTS.planner.card.nextDayBadge}
+                  </Text>
+                </View>
+              ) : null}
+              {isDeparted ? (
+                <View style={styles.departedBadge}>
+                  <Text maxFontSizeMultiplier={1.35} style={styles.departedBadgeText}>
+                    {MOBILE_TEXTS.planner.card.departedBadge}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
             <Text
               maxFontSizeMultiplier={1.4}
-              style={[styles.timesText, isDeparted && styles.timesTextDeparted]}
+              style={[styles.durationText, isDeparted && styles.durationTextDeparted]}
             >
-              {departTime} → {arriveTime}
+              {durationLabel}
             </Text>
-            {dayDiff > 0 ? (
-              <View style={[styles.nextDayBadge, isDeparted && styles.nextDayBadgeDeparted]}>
-                <Text
-                  maxFontSizeMultiplier={1.3}
-                  style={[styles.nextDayText, isDeparted && styles.nextDayTextDeparted]}
-                >
-                  {MOBILE_TEXTS.planner.card.nextDayBadge}
+          </View>
+
+          {timing.source ? (
+            <View style={styles.liveRow}>
+              <JourneyDataSourceBadge source={timing.source} dimmed={isDeparted} />
+              {timing.hasScheduleDifference ? (
+                <Text maxFontSizeMultiplier={1.35} style={styles.scheduledText}>
+                  {MOBILE_TEXTS.planner.live.scheduledTimePrefix} {timing.scheduledDepartHHMM} →{' '}
+                  {timing.scheduledArriveHHMM}
                 </Text>
-              </View>
-            ) : null}
-            {isDeparted ? (
-              <View style={styles.departedBadge}>
-                <Text maxFontSizeMultiplier={1.35} style={styles.departedBadgeText}>
-                  {MOBILE_TEXTS.planner.card.departedBadge}
+              ) : timing.isOnTime ? (
+                <Text maxFontSizeMultiplier={1.35} style={styles.onTimeText}>
+                  {MOBILE_TEXTS.departures.onTime}
                 </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={[styles.linesRow, isDeparted && styles.linesRowDeparted]}>
+            {walkOnly ? (
+              <View style={styles.walkOnlyBadge}>
+                <Ionicons
+                  name="walk-outline"
+                  size={15}
+                  color={colors.textPrimary}
+                  accessibilityElementsHidden
+                />
+                <Text style={styles.walkOnlyText}>{MOBILE_TEXTS.planner.card.walkOnlyTitle}</Text>
               </View>
+            ) : (
+              rideLegs.map((leg, index) => (
+                <View key={`${leg.line}-${leg.ref.tripId}-${index}`} style={styles.lineStep}>
+                  {index > 0 ? (
+                    <Ionicons
+                      name="chevron-forward"
+                      size={13}
+                      color={colors.textMuted}
+                      accessibilityElementsHidden
+                    />
+                  ) : null}
+                  <LineBadge line={leg.line} mode={leg.mode} color={leg.color} size="sm" />
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={styles.metaRow}>
+            <Text
+              maxFontSizeMultiplier={1.4}
+              style={[styles.metaText, isDeparted && styles.metaTextDeparted]}
+            >
+              {metaLabel}
+            </Text>
+            {refreshUnavailable && liveMeta ? (
+              <Text maxFontSizeMultiplier={1.35} style={styles.staleMetaText}>
+                {formatStaleTimestampLabel(liveMeta.updatedAtMs)}
+              </Text>
             ) : null}
           </View>
-          <Text
-            maxFontSizeMultiplier={1.4}
-            style={[styles.durationText, isDeparted && styles.durationTextDeparted]}
-          >
-            {durationLabel}
-          </Text>
+
+          {primaryAlert ? (
+            <JourneyCardAlertRow alert={primaryAlert} extraCount={sortedAlerts.length - 1} />
+          ) : null}
         </View>
 
-        <View style={[styles.linesRow, isDeparted && styles.linesRowDeparted]}>
-          {walkOnly ? (
-            <View style={styles.walkOnlyBadge}>
-              <Ionicons
-                name="walk-outline"
-                size={15}
-                color={colors.textPrimary}
-                accessibilityElementsHidden
-              />
-              <Text style={styles.walkOnlyText}>{MOBILE_TEXTS.planner.card.walkOnlyTitle}</Text>
-            </View>
-          ) : (
-            rideLegs.map((leg, index) => (
-              <View key={`${leg.line}-${leg.departAt}-${index}`} style={styles.lineStep}>
-                {index > 0 ? (
-                  <Ionicons
-                    name="chevron-forward"
-                    size={13}
-                    color={colors.textMuted}
-                    accessibilityElementsHidden
-                  />
-                ) : null}
-                <LineBadge line={leg.line} mode={leg.mode} color={leg.color} size="sm" />
-              </View>
-            ))
-          )}
-        </View>
+        <Ionicons
+          name="chevron-forward"
+          size={18}
+          color={colors.textMuted}
+          accessibilityElementsHidden
+        />
+      </Pressable>
 
-        <View style={styles.metaRow}>
-          <Text style={[styles.metaText, isDeparted && styles.metaTextDeparted]}>{metaLabel}</Text>
+      {disruption && onReplan ? (
+        <View style={styles.disruptionWrap}>
+          <JourneyDisruptionBanner
+            disruption={disruption}
+            onReplan={onReplan}
+            compact
+            replanDisabled={replanDisabled}
+          />
         </View>
-      </View>
-
-      <Ionicons
-        name="chevron-forward"
-        size={18}
-        color={colors.textMuted}
-        accessibilityElementsHidden
-      />
-    </Pressable>
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  container: {
+    backgroundColor: colors.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
+  },
+  containerDeparted: {
+    backgroundColor: colors.surface,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -131,14 +227,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: SCREEN_PADDING,
     paddingVertical: spacing.md,
     minHeight: MIN_TOUCH_TARGET + 24,
-    backgroundColor: colors.background,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSubtle,
   },
   rowPressed: {
-    backgroundColor: colors.surface,
-  },
-  rowDeparted: {
     backgroundColor: colors.surface,
   },
   rowDepartedPressed: {
@@ -147,7 +237,7 @@ const styles = StyleSheet.create({
   main: {
     flex: 1,
     minWidth: 0,
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
   topRow: {
     flexDirection: 'row',
@@ -159,7 +249,7 @@ const styles = StyleSheet.create({
   timesWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'center',
+    alignItems: 'baseline',
     gap: spacing.xs,
     flexShrink: 1,
   },
@@ -169,6 +259,39 @@ const styles = StyleSheet.create({
   },
   timesTextDeparted: {
     color: colors.textSecondary,
+  },
+  delayText: {
+    ...typography.timeCaption,
+    fontWeight: '700',
+  },
+  delayLate: {
+    color: colors.danger,
+  },
+  delayEarly: {
+    color: colors.success,
+  },
+  delayDeparted: {
+    color: colors.textMuted,
+  },
+  liveRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: spacing.md,
+    rowGap: 2,
+  },
+  scheduledText: {
+    ...typography.timeCaption,
+    color: colors.textSecondary,
+  },
+  onTimeText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  staleMetaText: {
+    ...typography.timeCaption,
+    color: colors.warning,
+    fontWeight: '600',
   },
   nextDayBadge: {
     backgroundColor: colors.warningSoft,
@@ -238,7 +361,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: spacing.xs,
+    columnGap: spacing.md,
+    rowGap: 2,
   },
   metaText: {
     ...typography.caption,
@@ -246,5 +370,9 @@ const styles = StyleSheet.create({
   },
   metaTextDeparted: {
     color: colors.textMuted,
+  },
+  disruptionWrap: {
+    paddingHorizontal: SCREEN_PADDING,
+    paddingBottom: spacing.md,
   },
 });

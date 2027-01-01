@@ -106,6 +106,50 @@ describe('createMockApiClient', () => {
     expect(afterConfirmBack).toMatchObject({ confirms: 4, rejects: 0, myVote: 'confirm' });
   });
 
+  it('odświeża połączenia przez refreshPlan (mock refresh, fallback rozkładowy i nieznane id)', async () => {
+    const client = createMockApiClient();
+    const plan = await client.planJourney({
+      from: { type: 'stop', stopGroupId: 'stop-politechnika' },
+      to: { type: 'stop', stopGroupId: 'stop-os-sobieskiego' },
+    });
+
+    const direct = plan.journeys[0]!;
+    const scheduled = plan.journeys[2]!;
+    const directRide = direct.legs.find((leg) => leg.kind === 'ride')!;
+    const scheduledRide = scheduled.legs.find((leg) => leg.kind === 'ride')!;
+
+    const refreshed = await client.refreshPlan({
+      journeys: [
+        { id: direct.id, rides: [directRide.ref] },
+        { id: scheduled.id, rides: [scheduledRide.ref] },
+        {
+          id: 'journey-unknown',
+          rides: [
+            {
+              tripId: 'unknown-trip',
+              serviceDate: '2026-12-16',
+              fromStopSequence: 1,
+              toStopSequence: 2,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(refreshed.journeys).toHaveLength(3);
+    expect(refreshed.journeys[0]?.found).toBe(true);
+    expect(refreshed.journeys[0]?.rides[0]?.delayS).toBe(240);
+    expect(refreshed.journeys[1]?.found).toBe(true);
+    expect(refreshed.journeys[1]?.rides[0]?.realtime).toBe(false);
+    expect(refreshed.journeys[2]).toMatchObject({
+      id: 'journey-unknown',
+      found: false,
+      rides: [null],
+      missedTransferIndex: null,
+      alerts: [],
+    });
+  });
+
   it('nadaje unikalne id po usunięciu innego zgłoszenia i wylicza expiresAt z ttlS kategorii', async () => {
     const client = createMockApiClient();
 

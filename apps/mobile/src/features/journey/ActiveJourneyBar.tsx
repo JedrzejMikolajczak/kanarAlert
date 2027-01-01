@@ -2,41 +2,80 @@ import { Ionicons } from '@expo/vector-icons';
 import { MOBILE_TEXTS, type Journey } from '@kanaralert/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, MIN_TOUCH_TARGET, radii, SCREEN_PADDING, spacing, typography } from '../../theme';
+import {
+  JourneyCardAlertRow,
+  JourneyDataSourceBadge,
+  JourneyDisruptionBanner,
+} from '../planner/JourneyLiveBadges';
+import {
+  getJourneyTimingSummary,
+  sortJourneyAlertsForDisplay,
+  type JourneyLiveMeta,
+} from '../planner/journeyRefresh';
 import { formatWarsawTimeHHMM, getWarsawDayDiff } from '../planner/plannerTime';
 import { getJourneyDestination, type MapIncidentsScope } from './activeJourneyStore';
 
 type ActiveJourneyBarProps = {
   journey: Journey;
+  demoMode: boolean;
+  liveMeta: JourneyLiveMeta;
+  refreshError?: unknown | null;
   scope: MapIncidentsScope;
   offRouteCount: number;
   showOffRouteCount: boolean;
   onChangeScope: (scope: MapIncidentsScope) => void;
   onOpenDetails: () => void;
   onEndJourney: () => void;
+  onReplan?: () => void;
 };
 
 /**
- * Niski, zwarty pasek aktywnej podróży nad mapą i listą zgłoszeń:
- * - cel podróży i godzina przyjazdu (dotknięcie otwiera szczegóły połączenia),
+ * Zwarty pasek aktywnej podróży nad mapą i listą zgłoszeń:
+ * - cel podróży, przewidywana godzina przyjazdu, opóźnienie i rozkładowa oraz źródło danych,
  * - przycisk „Zakończ”,
+ * - ostrzeżenie o utrudnieniu / straconej przesiadce z „Szukaj od nowa” jednym dotknięciem,
+ * - informacja „stan z HH:MM” przy braku sieci lub braku danych na żywo,
  * - przełącznik „Moja trasa” / „Wszystko” oraz licznik zgłoszeń poza trasą.
  */
 export function ActiveJourneyBar({
   journey,
+  demoMode,
+  liveMeta,
+  refreshError = null,
   scope,
   offRouteCount,
   showOffRouteCount,
   onChangeScope,
   onOpenDetails,
   onEndJourney,
+  onReplan,
 }: ActiveJourneyBarProps) {
   const destination = getJourneyDestination(journey);
-  const arrivalTime = formatWarsawTimeHHMM(journey.arriveAt);
+  const timing = getJourneyTimingSummary(journey, demoMode);
   const nextDay = getWarsawDayDiff(journey.departAt, journey.arriveAt) > 0;
-  const arrivalLabel = nextDay
-    ? `${MOBILE_TEXTS.journey.arrivalPrefix} ${arrivalTime} (${MOBILE_TEXTS.planner.card.nextDayBadge})`
-    : `${MOBILE_TEXTS.journey.arrivalPrefix} ${arrivalTime}`;
+  const arrivalDelayLabel = timing.arriveDelayLabel;
+  const isArriveLate = arrivalDelayLabel !== null && !arrivalDelayLabel.startsWith('-');
+  const isArriveEarly = arrivalDelayLabel !== null && arrivalDelayLabel.startsWith('-');
+  const showScheduledArrive =
+    arrivalDelayLabel !== null && timing.scheduledArriveHHMM !== timing.expectedArriveHHMM;
 
+  const arrivalTimeText = nextDay
+    ? `${timing.expectedArriveHHMM} (${MOBILE_TEXTS.planner.card.nextDayBadge})`
+    : timing.expectedArriveHHMM;
+
+  const arrivalA11yParts = [
+    `${MOBILE_TEXTS.journey.arrivalPrefix} ${arrivalTimeText}`,
+    ...(arrivalDelayLabel ? [`${arrivalDelayLabel}`] : []),
+    ...(showScheduledArrive
+      ? [`${MOBILE_TEXTS.planner.live.scheduledTimePrefix} ${timing.scheduledArriveHHMM}`]
+      : []),
+    ...(timing.sourceLongLabel ? [timing.sourceLongLabel] : []),
+  ];
+
+  const sortedAlerts = sortJourneyAlertsForDisplay(journey.alerts);
+  const primaryAlert = sortedAlerts[0] ?? null;
+  const showStaleInfo = Boolean(refreshError || liveMeta.refreshUnavailable);
+  const staleTimeHHMM = formatWarsawTimeHHMM(liveMeta.updatedAtMs);
   const offRouteText = `${offRouteCount} ${MOBILE_TEXTS.journey.offRouteSuffix}`;
 
   return (
@@ -44,7 +83,7 @@ export function ActiveJourneyBar({
       <View style={styles.topRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${MOBILE_TEXTS.journey.activeBarDestinationLabel}: ${destination}. ${arrivalLabel}. ${MOBILE_TEXTS.journey.openDetailsHint}`}
+          accessibilityLabel={`${MOBILE_TEXTS.journey.activeBarDestinationLabel}: ${destination}. ${arrivalA11yParts.join(', ')}. ${MOBILE_TEXTS.journey.openDetailsHint}`}
           onPress={onOpenDetails}
           style={({ pressed }) => [styles.destinationButton, pressed && styles.pressed]}
         >
@@ -60,9 +99,41 @@ export function ActiveJourneyBar({
                 accessibilityElementsHidden
               />
             </View>
-            <Text style={styles.arrivalText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {arrivalLabel}
-            </Text>
+
+            <View style={styles.arrivalRow}>
+              <Text maxFontSizeMultiplier={1.35} style={styles.arrivalMainText}>
+                {MOBILE_TEXTS.journey.arrivalPrefix} {arrivalTimeText}
+              </Text>
+              {arrivalDelayLabel ? (
+                <Text
+                  maxFontSizeMultiplier={1.3}
+                  style={[
+                    styles.delayText,
+                    isArriveLate && styles.delayLate,
+                    isArriveEarly && styles.delayEarly,
+                  ]}
+                >
+                  {arrivalDelayLabel}
+                </Text>
+              ) : null}
+              {showScheduledArrive ? (
+                <Text maxFontSizeMultiplier={1.3} style={styles.scheduledText}>
+                  ({MOBILE_TEXTS.planner.live.scheduledTimePrefix.toLowerCase()}{' '}
+                  {timing.scheduledArriveHHMM})
+                </Text>
+              ) : null}
+            </View>
+
+            {timing.source || showStaleInfo ? (
+              <View style={styles.sourceMetaRow}>
+                {timing.source ? <JourneyDataSourceBadge source={timing.source} /> : null}
+                {showStaleInfo ? (
+                  <Text maxFontSizeMultiplier={1.3} style={styles.staleText}>
+                    {MOBILE_TEXTS.journey.refreshStalePrefix} {staleTimeHHMM}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
           </View>
         </Pressable>
 
@@ -77,6 +148,14 @@ export function ActiveJourneyBar({
           </Text>
         </Pressable>
       </View>
+
+      {liveMeta.disruption && onReplan ? (
+        <JourneyDisruptionBanner disruption={liveMeta.disruption} onReplan={onReplan} compact />
+      ) : null}
+
+      {primaryAlert ? (
+        <JourneyCardAlertRow alert={primaryAlert} extraCount={sortedAlerts.length - 1} />
+      ) : null}
 
       <View style={styles.scopeRow}>
         <View
@@ -164,7 +243,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   destinationTextWrap: {
-    gap: 1,
+    gap: 2,
   },
   destinationTitleRow: {
     flexDirection: 'row',
@@ -176,9 +255,41 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     flexShrink: 1,
   },
-  arrivalText: {
+  arrivalRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    gap: spacing.xs,
+  },
+  arrivalMainText: {
+    ...typography.timeRegular,
+    color: colors.textPrimary,
+  },
+  delayText: {
+    ...typography.timeCaption,
+    fontWeight: '700',
+  },
+  delayLate: {
+    color: colors.danger,
+  },
+  delayEarly: {
+    color: colors.success,
+  },
+  scheduledText: {
     ...typography.timeCaption,
     color: colors.textSecondary,
+  },
+  sourceMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: spacing.md,
+    rowGap: 2,
+  },
+  staleText: {
+    ...typography.timeCaption,
+    color: colors.warning,
+    fontWeight: '600',
   },
   endButton: {
     minWidth: MIN_TOUCH_TARGET,

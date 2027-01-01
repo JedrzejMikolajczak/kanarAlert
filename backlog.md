@@ -899,7 +899,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T31 | Mapa i Zgłoś: aktualny przystanek | T28 | DONE | Gemini / Claude |
 | T32 | Planer: przewidywane godziny (API) | T13, T25 | DONE | Gemini / Claude |
 | T33 | Planer: awarie i objazdy (API) | T32 | DONE | Gemini / Claude |
-| T34 | Planuj i podróż: godziny na żywo | T33, T35 | TODO | |
+| T34 | Planuj i podróż: godziny na żywo | T33, T35 | DONE | Gemini / Claude |
 | T35 | Mapa: moja trasa | T30, T31 | DONE | Gemini / Claude |
 | T36 | Domknięcie: scenariusz, README | T34, T37, T39, T40 | TODO | |
 | T37 | Tryb live na prawdziwych danych ZTM | T29, T33 | DONE | Gemini / Claude |
@@ -1159,3 +1159,9 @@ Zrobione: `npm run demo -- --live` (także z `--admin`) pobiera dzisiejsze archi
 Sprawdzone: `npm ci && npm run check` (465/465); na żywo od czystego stanu z `--live --admin`: `demoMode:false`, `demoLocation:null`, zakres 2026-12-27..29, Odjazdy 10/10 i planer z `realtime:true`, dopasowanie kursów 100%, zgłoszenie przetrwało restart, Ctrl+C przy nowszej wersji pliku → kolejny start importuje ją ponownie, brak sieci / zmieniona strona / uszkodzony plik → start z zapisanego rozkładu z komunikatem, zwykłe demo po live (zegar 2026-12-16, 10 zgłoszeń), dwa starty z nieudanym importem (atrapy) kończą się startem. Na telefonie nie sprawdzano.
 Odstępstwa od planu: poza polem „Pliki” tylko re-eksport w `apps/api/src/db/index.ts` i wzorzec `scripts/live*.test.ts` w `vitest.config.mts`.
 Następny agent musi wiedzieć: (T36) README ma opisać ograniczenia live: archiwum ZTM bywa ważne 1–2 dni, a po wymianie tuż po północy znikają nocne kursy poprzedniego dnia (godziny >= 24:00, do ok. 05:22); przy `DEMO_MODE=0` serwer z ustawionym `SEED_PASSWORD` zakłada brakujące konta startowe, w tym moderatora.
+
+### 2027-01-01 · T34 · Gemini, review: Claude
+Zrobione: lista, szczegóły i trwająca podróż pokazują przewidywane godziny, różnicę względem rozkładu, źródło danych i utrudnienia; odświeżanie `/v1/plan/refresh` co 30 s w miejscu; „Szukaj od nowa” przy straconej przesiadce i odwołanym kursie (rozpoczęta podróż powtarza własne zapytanie zapisane w RAM); „stan z HH:MM” przy braku sieci, dla listy nie nowszy niż najstarsze dane.
+Sprawdzone: `npm ci && npm run check` → 0 (495/495); `npm run smoke` → 9/9 kroków HTTP; własny test obu uwag z rundy 3 (czas listy, zapytanie aktywnej podróży) → 2/2; obejrzane zrzuty z symulatora 01–09 (wykonane przez Gemini przed poprawkami z rundy 3, które nie zmieniały widoków); przegląd kodu. Odświeżania co 30 s i „Szukaj od nowa” nie klikałem w działającej aplikacji.
+Odstępstwa od planu: brak.
+Następny agent musi wiedzieć: T39: połączenie rozpoczętej podróży i jego metadane (`liveMeta`, `searchContext`) są w `activeJourneyStore`, podmieniaj je przez `updateActiveJourney(journey, liveMeta)`; odświeżanie działa tylko na widocznym ekranie (`useJourneysRefresh`), więc nie działa w tle ani na zakładkach Odjazdy i Konto.

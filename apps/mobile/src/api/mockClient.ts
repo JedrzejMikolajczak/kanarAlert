@@ -10,6 +10,7 @@ import {
   LoginResponseSchema,
   MeResponseSchema,
   NearbyStopsResponseSchema,
+  PlanRefreshResponseSchema,
   PlanResponseSchema,
   PUBLIC_ENDPOINT_MOCKS,
   RegisterResponseSchema,
@@ -21,7 +22,10 @@ import {
   type Incident,
   type IncidentsQuery,
   type LoginBody,
+  type PlanRefreshBody,
+  type RefreshedJourney,
   type RegisterBody,
+  type RideLeg,
   type StopDeparturesQuery,
   type StopsQuery,
   type User,
@@ -139,6 +143,71 @@ export function createMockApiClient(options: MockApiClientOptions = {}): MockApi
     getLines: () => runMock(() => LinesResponseSchema.parse(PUBLIC_ENDPOINT_MOCKS.lines)),
 
     planJourney: () => runMock(() => PlanResponseSchema.parse(PUBLIC_ENDPOINT_MOCKS.plan)),
+
+    refreshPlan: (body: PlanRefreshBody) =>
+      runMock(() => {
+        const refreshedById = new Map<string, RefreshedJourney>(
+          PUBLIC_ENDPOINT_MOCKS.planRefresh.journeys.map((item) => [item.id, item]),
+        );
+        const plannedById = new Map(
+          PUBLIC_ENDPOINT_MOCKS.plan.journeys.map((item) => [item.id, item]),
+        );
+
+        const journeys: RefreshedJourney[] = body.journeys.map((input) => {
+          const fromRefreshMock = refreshedById.get(input.id);
+          if (fromRefreshMock && fromRefreshMock.rides.length === input.rides.length) {
+            return fromRefreshMock;
+          }
+
+          const fromPlanMock = plannedById.get(input.id);
+          if (fromPlanMock) {
+            const rideLegs = fromPlanMock.legs.filter((leg): leg is RideLeg => leg.kind === 'ride');
+            if (rideLegs.length === input.rides.length) {
+              const rideIndexByLegIndex = new Map<number, number>();
+              let rideIdx = 0;
+              fromPlanMock.legs.forEach((leg, legIdx) => {
+                if (leg.kind === 'ride') {
+                  rideIndexByLegIndex.set(legIdx, rideIdx);
+                  rideIdx += 1;
+                }
+              });
+
+              return {
+                id: input.id,
+                found: true,
+                rides: rideLegs.map((ride) => ({
+                  ref: ride.ref,
+                  departAt: ride.departAt,
+                  arriveAt: ride.arriveAt,
+                  scheduledDepartAt: ride.scheduledDepartAt,
+                  scheduledArriveAt: ride.scheduledArriveAt,
+                  delayS: ride.delayS,
+                  realtime: ride.realtime,
+                  canceled: false,
+                  stops: ride.stops,
+                })),
+                missedTransferIndex: null,
+                alerts: fromPlanMock.alerts
+                  .map((alert) => {
+                    const mappedIdx = rideIndexByLegIndex.get(alert.legIndex);
+                    return mappedIdx === undefined ? null : { ...alert, legIndex: mappedIdx };
+                  })
+                  .filter((item): item is NonNullable<typeof item> => item !== null),
+              };
+            }
+          }
+
+          return {
+            id: input.id,
+            found: false,
+            rides: input.rides.map(() => null),
+            missedTransferIndex: null,
+            alerts: [],
+          };
+        });
+
+        return PlanRefreshResponseSchema.parse({ journeys });
+      }),
 
     getReportSuggestions: () =>
       runMock(() => ReportSuggestionsResponseSchema.parse(PUBLIC_ENDPOINT_MOCKS.reportSuggestions)),
