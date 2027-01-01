@@ -821,7 +821,7 @@ Kolejność faz: **F0** fundament → **F1** backend → **F2** aplikacja i pane
 
 #### T39 – Podróż: kiedy wyjść i przypomnienia
 - **Zależy od:** T34, T38
-- **Pliki:** `apps/mobile/src/features/{journey,reminders,planner}/**`, `apps/mobile/src/features/incidents/MapScreenView.tsx`, `packages/shared/src/texts.ts`
+- **Pliki:** `apps/mobile/src/features/{journey,reminders,planner}/**`, `apps/mobile/src/features/incidents/MapScreenView.tsx`, `apps/mobile/app/_layout.tsx`, `packages/shared/src/texts.ts`
 - **Zrób:** „Rozpocznij podróż” włącza przypomnienia z T38, a pasek podróży pokazuje to samo odliczanie: „Wyjdź za 6 min”, potem „13 za 4 min”, razem z opóźnieniem.
 - **Gotowe, gdy:**
   - [ ] po rozpoczęciu podróży na ekranie blokady widać, o której wyjść i o której odjeżdża pierwszy pojazd (**potwierdza człowiek na telefonie**),
