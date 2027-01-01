@@ -905,7 +905,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T37 | Tryb live na prawdziwych danych ZTM | T29, T33 | DONE | Gemini / Claude |
 | T38 | Przypomnienia o wyjściu: logika i powiadomienia | T35 | TODO | |
 | T39 | Podróż: kiedy wyjść i przypomnienia | T34, T38 | TODO | |
-| T40 | Dane startowe i smoke: opóźnienia i objazd | T33, T37 | TODO | |
+| T40 | Dane startowe i smoke: opóźnienia i objazd | T33, T37 | DONE | Gemini / Claude |
 
 „Pełny test: Txx” przy zadaniach F2 oznacza: zacznij na mockach, ale `DONE` ustaw dopiero po sprawdzeniu na prawdziwym API z tych zadań.
 
@@ -1165,3 +1165,9 @@ Zrobione: lista, szczegóły i trwająca podróż pokazują przewidywane godziny
 Sprawdzone: `npm ci && npm run check` → 0 (495/495); `npm run smoke` → 9/9 kroków HTTP; własny test obu uwag z rundy 3 (czas listy, zapytanie aktywnej podróży) → 2/2; obejrzane zrzuty z symulatora 01–09 (wykonane przez Gemini przed poprawkami z rundy 3, które nie zmieniały widoków); przegląd kodu. Odświeżania co 30 s i „Szukaj od nowa” nie klikałem w działającej aplikacji.
 Odstępstwa od planu: brak.
 Następny agent musi wiedzieć: T39: połączenie rozpoczętej podróży i jego metadane (`liveMeta`, `searchContext`) są w `activeJourneyStore`, podmieniaj je przez `updateActiveJourney(journey, liveMeta)`; odświeżanie działa tylko na widocznym ekranie (`useJourneysRefresh`), więc nie działa w tle ani na zakładkach Odjazdy i Konto.
+
+### 2027-01-01 · T40 · Gemini, review: Claude
+Zrobione: `demo-inc-10` (awaria linii 5 na „Głogowska/Hetmańska”) ma teraz potwierdzenie i służy do pokazu objazdu (`CONFIRMED_BREAKDOWN_INCIDENT_ID`); smoke ma nowe kroki 2a–2d (opóźnienie w planerze, `/v1/plan/refresh`, objazd, kontrola biletów nie zmienia wyniku); dodany test danych startowych.
+Sprawdzone: `npm ci && npm run check` (496/496 testów); `npm run smoke` dwa razy z rzędu (13 kroków HTTP PASS, krok 3 tylko na telefonie); w kopii tymczasowej zepsute odświeżanie wywraca 2b, zła kolejność objazdu 2c, a `ticket_control` traktowane jak awaria 2d.
+Odstępstwa od planu: brak.
+Następny agent musi wiedzieć: do pokazu objazdu w T36 służy trasa „Górczyn PKM” → „Politechnika” (awaria aktywna co najmniej 53 min od `DEMO_NOW`); numery 2a–2d w smoke są tymczasowe do T36; elementy UI z kroków 1–10 nie były sprawdzane na telefonie.

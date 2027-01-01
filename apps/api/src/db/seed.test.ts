@@ -8,6 +8,7 @@ import { DEFAULT_TERMS_VERSION, loadDemoResetConfig, type AppConfig } from '../c
 import { normalizeStopName } from '../gtfs/importHelpers';
 import { openDatabase, runMigrations } from './index';
 import {
+  CONFIRMED_BREAKDOWN_INCIDENT_ID,
   DEMO_INCIDENT_SPECS,
   DEMO_USERS,
   DEMO_USER_IDS,
@@ -565,6 +566,59 @@ describe('resetDemoData (T22)', () => {
         expect(after.confirms).toBe(before!.confirms + 1);
         expect(Date.parse(after.expiresAt)).toBeGreaterThan(Date.parse(before!.expiresAt));
       }
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it('includes a confirmed breakdown incident active for at least 20 min after DEMO_NOW without affecting step 8 or Ania limit', async () => {
+    const db = createDbWithDemoGtfs();
+    const config = createTestConfig();
+    const clock = createManualClock(DEMO_NOW_MS);
+    const app = buildApp({ config, clock, db, logger: false });
+
+    try {
+      await resetDemoData(db, {
+        demoMode: true,
+        demoNow: DEMO_NOW,
+        seedPassword: TEST_SEED_PASSWORD,
+        termsVersion: DEFAULT_TERMS_VERSION,
+      });
+
+      // Sprawdź zarówno w DEMO_NOW, jak i po 20 minutach
+      for (const elapsedMin of [0, 20]) {
+        clock.set(DEMO_NOW_MS + elapsedMin * 60_000);
+
+        const listRes = await app.inject({ method: 'GET', url: '/v1/incidents' });
+        expect(listRes.statusCode).toBe(200);
+        const incidents = IncidentsResponseSchema.parse(listRes.json()).incidents;
+
+        const breakdown = incidents.find((inc) => inc.id === CONFIRMED_BREAKDOWN_INCIDENT_ID);
+        expect(breakdown).toBeDefined();
+        expect(breakdown!.category).toBe('breakdown');
+        expect(breakdown!.status).toBe('active');
+        expect(breakdown!.line).toBe('5');
+        expect(breakdown!.stopName).toBe('Głogowska/Hetmańska');
+        expect(breakdown!.confirms).toBeGreaterThan(breakdown!.rejects);
+        expect(Date.parse(breakdown!.expiresAt)).toBeGreaterThan(
+          DEMO_NOW_MS + (elapsedMin + 20) * 60_000,
+        );
+
+        const step8 = incidents.find((inc) => inc.id === STEP8_INCIDENT_ID);
+        expect(step8).toBeDefined();
+        expect(step8!.status).toBe('active');
+        expect(step8!.rejects).toBe(2);
+        expect(step8!.confirms).toBe(0);
+      }
+
+      // Limit zgłoszeń Ani pozostaje czysty (0 zgłoszeń)
+      const aniaCount = (
+        db
+          .prepare('SELECT COUNT(*) AS cnt FROM incidents WHERE user_id = ?')
+          .get(DEMO_USER_IDS.ania) as { cnt: number }
+      ).cnt;
+      expect(aniaCount).toBe(0);
     } finally {
       await app.close();
       db.close();

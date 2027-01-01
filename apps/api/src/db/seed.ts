@@ -94,6 +94,15 @@ export const STEP7_EXTEND_INCIDENT_ID = 'demo-inc-05';
 export const STEP8_INCIDENT_ID = 'demo-inc-03';
 
 /**
+ * Stałe ID potwierdzonej awarii (`breakdown`) przygotowanej do demonstracji objazdu w planerze:
+ * linia 5 na „Głogowska/Hetmańska” z 1 potwierdzeniem i 0 odrzuceniami (wiek 7 min w `DEMO_NOW`,
+ * TTL 60 min → aktywna przez 53 min od startu). Nie psuje kroków 1–2 (Politechnika → Os. Sobieskiego
+ * ani Politechnika → Port Lotniczy Ławica), a np. na trasie Górczyn PKM → Politechnika spycha
+ * bezpośrednią linię 5 na koniec listy i proponuje czyste objazdy na górze.
+ */
+export const CONFIRMED_BREAKDOWN_INCIDENT_ID = 'demo-inc-10';
+
+/**
  * 10 aktywnych zgłoszeń demo obejmujących wszystkie 6 kategorii, na prawdziwych liniach
  * i przystankach ZTM Poznań (aktywnych w dniu `DEMO_NOW`).
  * - Ania nie jest autorką żadnego zgłoszenia (czysty limit do kroków 5 i 9).
@@ -187,13 +196,13 @@ export const DEMO_INCIDENT_SPECS: readonly DemoIncidentSpec[] = [
     votes: [],
   },
   {
-    id: 'demo-inc-10',
+    id: CONFIRMED_BREAKDOWN_INCIDENT_ID,
     author: 'celina',
     category: 'breakdown',
     stopName: 'Głogowska/Hetmańska',
     line: '5',
     ageMin: 7,
-    votes: [{ voter: 'moderator', value: 'reject', afterCreateMin: 3 }],
+    votes: [{ voter: 'moderator', value: 'confirm', afterCreateMin: 3 }],
   },
 ] as const;
 
