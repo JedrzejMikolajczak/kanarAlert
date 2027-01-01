@@ -903,7 +903,7 @@ Statusy: `TODO` · `WIP` · `BLOCKED` · `DONE`
 | T35 | Mapa: moja trasa | T30, T31 | DONE | Gemini / Claude |
 | T36 | Domknięcie: scenariusz, README | T34, T37, T39, T40 | TODO | |
 | T37 | Tryb live na prawdziwych danych ZTM | T29, T33 | DONE | Gemini / Claude |
-| T38 | Przypomnienia o wyjściu: logika i powiadomienia | T35 | BLOCKED | Gemini / Claude |
+| T38 | Przypomnienia o wyjściu: logika i powiadomienia | T35 | DONE | człowiek |
 | T39 | Podróż: kiedy wyjść i przypomnienia | T34, T38 | TODO | |
 | T40 | Dane startowe i smoke: opóźnienia i objazd | T33, T37 | DONE | Gemini / Claude |
 
@@ -1177,3 +1177,7 @@ Zrobione: samodzielny moduł `apps/mobile/src/features/reminders/` (czysty plane
 Sprawdzone: reviewer: `npm ci && npm run check` → 0 (529/529), testy modułu 33/33, `expo export` (iOS i Android) OK, `expo-doctor` z jedynym błędem w postaci różnic patch `expo`/`expo-linking`/`expo-router` (tych wersji T38 nie zmienia); tymczasowa sonda na atrapie: 400 losowych serii wahań ±1 min daje najwyżej 4 dźwięki na podróż. Nie sprawdzono (człowiek, na telefonie z Expo Go, najwygodniej razem z T39, bo T38 nie ma ekranu): po zgodzie powiadomienia pojawiają się na ekranie blokady o właściwych godzinach także z zegarem demo, na otwartej aplikacji nie ma banera ani dźwięku, „Zakończ” kasuje zaplanowane i widoczne (także po ubiciu aplikacji), Android ma oba kanały.
 Odstępstwa od planu: brak.
 Następny agent musi wiedzieć: (1) T39 zależy od T38 w statusie DONE, więc człowiek musi najpierw wykonać `flow.mjs mark T38 DONE --note-file <plik>` (test na telefonie można przenieść do T39). (2) ZNANY BŁĄD do poprawienia w T39 (`scheduler.ts`, ma `reminders/**` w plikach): odwołany → przywrócony → ponownie odwołany w ciągu 5 min kasuje zaplanowane sloty bez alertu, zostawia widoczne „Wyjdź o …” z alertu o przywróceniu i nie alarmuje także po upływie 5 min, dopóki kurs jest odwołany; odtworzone sondą (`sync` 15:21 odwołany, 15:22 nie, 15:23 i 15:30 odwołany). Oczekiwane: co najmniej usunąć lub zastąpić po cichu nieaktualny wpis i dodać test. (3) Testy bez React Native importują `./planner` i `./scheduler`, nie `./index`. (4) Na Androidzie bez `SCHEDULE_EXACT_ALARM` godziny powiadomień są przybliżone (ująć w README, T36).
+
+### 2027-01-01 · T38 · człowiek
+Zrobione: człowiek zgodził się zamknąć T38 bez testu na telefonie i przenieść ten test do T39, bo T38 nie ma ekranu, z którego można uruchomić powiadomienia.
+Następny agent musi wiedzieć: T39 kończy się dopiero po sprawdzeniu na telefonie z Expo Go: powiadomienia na ekranie blokady o właściwych godzinach (także z zegarem demo), brak banera i dźwięku na otwartej aplikacji, „Zakończ” kasuje powiadomienia także po ubiciu aplikacji.
